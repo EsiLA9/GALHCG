@@ -196,32 +196,41 @@ def make_server(
     # Existing registrations are loaded before the server begins accepting requests.
     sync_runtime_projects()
 
-    server_class = MCPServer
+    if tool_profile not in {"legacy", "simple"}:
+        raise ValueError("tool_profile must be legacy or simple")
+
     if tool_profile == "simple":
         from project_preview.progressive_tools import SimpleMCPServer
 
-        server_class = SimpleMCPServer
-    server = server_class(
-        "project-preview-mcp",
-        instructions=(
-            "GALHCG 是本地项目地图与源码导航服务。除 status（可省略 ID 以发现项目）、resolve_project 和 initialize_project（需显式传 workspace_path/name，默认 dry_run=true）外，"
-            "每次项目相关工具调用都必须显式传 project_id，即使只配置了一个项目。首次先把 Agent 的绝对工作目录传给 resolve_project，"
-            "核对返回的 workspace_path 与 root_path，再把返回的 project_id 显式用于后续每次调用。"
-            "resolve_project 不读取客户端 cwd、不自动注册或保存选择；未登记根目录经显式 initialize_project 预检/确认后可建立独立项目空间。"
-            "project_id 是项目命名空间选择值，不是用户角色或访问权限边界。"
-            "overview、search、map_view、preview 用于导航；refresh 更新清单但不重建概念或语义映射。"
-            "project_info 读取可选 .galhcg/project.toml；也可按 galhcg://projects/{project_id}/info 读取元信息资源。"
-            "lookup 用于查名称/别名的含义，歧义返回多个候选；grep 严格搜索图内名称、摘要、别名，不展开源码或词变体。"
-            "仅 query 与 project_id 即可使用简洁查询，默认只返回施工数据；include_metadata 可按组开启详情，all 独占返回完整详情；source 的 scope_name 使用文件范围。"
-            "refresh 可用 include/exclude 限定本次清单刷新；过滤不会覆盖项目忽略规则，范围外旧清单会保留。"
-            "迁移时结合 map_inventory、review_changes、resolve_paths、preview_many、plan_map_updates 和逐批 update_map。"
-            "context 纯读；verify_freshness 显式记录最新核验；update_map 修改语义地图。"
-            "结果的查询范围、完整性、续读方式与 freshness 状态以各工具说明和响应字段为准。"
-        ),
-    )
-
-    if tool_profile not in {"legacy", "simple"}:
-        raise ValueError("tool_profile must be legacy or simple")
+        server = SimpleMCPServer(
+            "project-preview-mcp",
+            instructions=(
+                "GALHCG：先将任务的绝对工作目录传给 graph_project，并核对返回的项目根目录。"
+                "后续显式传入返回的 project_id，使用 graph_search、graph_inspect 和 graph_read。"
+                "按 next 选择下一步，按各结果的分页字段续读。"
+                "读取不更新图、清单或 freshness。graph_edit 默认预览，提交需要显式 apply 和预览修订。"
+                "用 graph_help 查看当前连接的实际注册能力与参数。"
+            ),
+        )
+    else:
+        server = MCPServer(
+            "project-preview-mcp",
+            instructions=(
+                "GALHCG 是本地项目地图与源码导航服务。除 status（可省略 ID 以发现项目）、resolve_project 和 initialize_project（需显式传 workspace_path/name，默认 dry_run=true）外，"
+                "每次项目相关工具调用都必须显式传 project_id，即使只配置了一个项目。首次先把 Agent 的绝对工作目录传给 resolve_project，"
+                "核对返回的 workspace_path 与 root_path，再把返回的 project_id 显式用于后续每次调用。"
+                "resolve_project 不读取客户端 cwd、不自动注册或保存选择；未登记根目录经显式 initialize_project 预检/确认后可建立独立项目空间。"
+                "project_id 是项目命名空间选择值，不是用户角色或访问权限边界。"
+                "overview、search、map_view、preview 用于导航；refresh 更新清单但不重建概念或语义映射。"
+                "project_info 读取可选 .galhcg/project.toml；也可按 galhcg://projects/{project_id}/info 读取元信息资源。"
+                "lookup 用于查名称/别名的含义，歧义返回多个候选；grep 严格搜索图内名称、摘要、别名，不展开源码或词变体。"
+                "仅 query 与 project_id 即可使用简洁查询，默认只返回施工数据；include_metadata 可按组开启详情，all 独占返回完整详情；source 的 scope_name 使用文件范围。"
+                "refresh 可用 include/exclude 限定本次清单刷新；过滤不会覆盖项目忽略规则，范围外旧清单会保留。"
+                "迁移时结合 map_inventory、review_changes、resolve_paths、preview_many、plan_map_updates 和逐批 update_map。"
+                "context 纯读；verify_freshness 显式记录最新核验；update_map 修改语义地图。"
+                "结果的查询范围、完整性、续读方式与 freshness 状态以各工具说明和响应字段为准。"
+            ),
+        )
 
     def register_legacy_tool():
         def register(function):
@@ -1076,7 +1085,6 @@ def make_server(
     if tool_profile == "simple":
         from project_preview.progressive_tools import register_progressive_tools
         register_progressive_tools(server, index, select_project, sync_runtime_projects, enable_admin=enable_admin)
-        server._lowlevel_server.instructions = "GALHCG：先 graph_project 核对工作目录与项目身份，再以返回的 project_id 搜索、检查、读取。默认局部结果；按 next 选择下一步，按独立分页字段续读。读操作不改图、不刷新、不写 freshness；graph_edit 默认预览，提交需显式 apply 与版本复验。graph_help 提供真实工具 schema。"
     return server
 
 

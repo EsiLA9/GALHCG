@@ -78,6 +78,8 @@ class ProgressiveStdioAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             listed = await client.list_tools()
             self.assertEqual({tool.name for tool in listed.tools}, LEGACY_TOOLS)
             self.assertFalse({tool.name for tool in listed.tools} & SIMPLE_TOOLS)
+            self.assertIn('resolve_project', client.instructions or '')
+            self.assertNotIn('graph_project', client.instructions or '')
 
             resolved = await _call(
                 client,
@@ -149,6 +151,11 @@ class ProgressiveStdioAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             listed = await client.list_tools()
             tools = {tool.name: tool for tool in listed.tools}
             self.assertEqual(set(tools), SIMPLE_TOOLS)
+            instructions = client.instructions or ''
+            for name in ('graph_project', 'graph_search', 'graph_inspect', 'graph_read'):
+                self.assertIn(name, instructions)
+            for name in ('resolve_project', 'initialize_project', 'overview'):
+                self.assertNotIn(name, instructions)
             self.assertTrue(all(tool.input_schema.get("type") == "object" for tool in tools.values()))
 
             help_schema = await _call(
