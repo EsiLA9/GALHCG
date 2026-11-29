@@ -14,6 +14,42 @@ def data(result):
 
 
 class ProgressiveProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def test_simple_responses_use_one_json_block_and_keep_paging_credentials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = create_progressive_fixture(Path(directory))
+            async with Client(fixture.stdio_params(profile='simple'), mode='legacy', raise_exceptions=True) as client:
+                query = {'project_id': PROJECT_ID, 'query': ['CipherEngine', 'KeySchedule']}
+                result = await client.call_tool('graph_search', query)
+                self.assertIsNone(result.structured_content)
+                self.assertEqual(len(result.content), 1)
+                self.assertNotIn('\n', result.content[0].text)
+                search = data(result)
+                self.assertNotIn('metadata_hash', search)
+                self.assertNotIn('effective_query', search)
+                self.assertEqual(search['scope_result'], {'status': 'matches'})
+                self.assertEqual(search['unqueried_domains'], ['path', 'source'])
+
+                first = data(await client.call_tool('graph_search', {**query, 'limit': 1}))
+                second = data(await client.call_tool('graph_search', first['continuation']['arguments']))
+                self.assertIsNone(second['next_offset'])
+                self.assertEqual(first['metadata_hash'], second['metadata_hash'])
+                self.assertEqual(first['revision'], second['revision'])
+                self.assertNotEqual(first['results'][0]['id'], second['results'][0]['id'])
+
+                preview = data(await client.call_tool('graph_read', {
+                    'project_id': PROJECT_ID, 'path': 'src/core.py', 'line_count': 1,
+                }))
+                self.assertTrue(preview['version_token'])
+                self.assertTrue(preview['index_status']['indexed'])
+                self.assertNotIn('index_status', preview['source'])
+                self.assertNotIn('effective_scope', preview)
+
+                invalid = await client.call_tool('graph_search', {**query, 'limit': 1000})
+                self.assertTrue(invalid.is_error)
+                self.assertNotIn('1000', invalid.content[0].text)
+                self.assertNotIn('https://', invalid.content[0].text)
+                self.assertEqual(data(invalid)['errors'][0]['field'], 'limit')
+
     async def test_uncontained_historical_concept_remains_discoverable_and_filter_is_explicit(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = create_progressive_fixture(Path(directory))

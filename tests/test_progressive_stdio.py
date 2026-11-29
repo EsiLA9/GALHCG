@@ -388,10 +388,8 @@ class ProgressiveStdioAcceptanceTests(unittest.IsolatedAsyncioTestCase):
             edge_page = edge_evidence.get("edge_evidence_page", {})
             self.assertFalse(edge_page.get("complete"), edge_evidence)
             self.assertEqual(edge_page.get("total"), 2)
-            self.assertFalse(
-                edge_evidence.get("completeness", {}).get("edge_evidence", {}).get("complete"),
-                edge_evidence,
-            )
+            self.assertNotIn("evidence_page", edge_evidence)
+            self.assertNotIn("edge_evidence", edge_evidence.get("completeness", {}))
             continuation = edge_evidence.get("continuation")
             self.assertIsInstance(continuation, dict, edge_evidence)
             self.assertEqual(continuation.get("tool"), "graph_inspect")

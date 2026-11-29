@@ -46,6 +46,11 @@
 !/ui-style/00-index.md
 !/ui-style/foundations.md
 !/ui-style/patterns.md
+!/ui-style/patterns/
+/ui-style/patterns/*
+!/ui-style/patterns/workspace.md
+!/ui-style/patterns/inspector.md
+!/ui-style/patterns/dialogs.md
 
 # Reusable test code only. Reports, traces and screenshots stay local.
 !/verification/

@@ -11,33 +11,79 @@
   </head>
   <body>
     <div class="app-shell">
-      <header class="topbar">
-        <a class="brand" href="/" aria-label="语义审阅台首页">
-          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span class="brand-copy"><strong>语义审阅台</strong><small>项目知识索引</small></span>
-        </a>
-        <div class="project-switcher">
-          <label for="project-select">当前项目</label>
-          <select id="project-select" disabled aria-label="选择项目">
-            <option>读取项目中…</option>
-          </select>
+      <header class="topbar" id="workbench-toolbar" data-density="expanded" aria-label="审阅台工具栏">
+        <div class="ribbon">
+          <div class="ribbon-group" role="group" aria-label="项目">
+            <div class="ribbon-tools ribbon-stack">
+              <select id="project-select" disabled aria-label="当前项目"><option>读取项目中…</option></select>
+              <div class="top-meta" id="project-meta" aria-live="polite">
+                <span class="meta-dot"></span><span id="project-meta-text">连接本地索引</span>
+              </div>
+            </div>
+            <span class="ribbon-label" aria-hidden="true">项目</span>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="查询">
+            <div class="ribbon-tools">
+              <button class="ribbon-tool ribbon-tool-large" id="ai-search-open" type="button" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/></svg><span>AI 搜索预览</span>
+              </button>
+              <button class="ribbon-tool ribbon-tool-large" id="changes-open" type="button" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4m-9 4h6m-6 4h6"/></svg><span>文件变化</span>
+              </button>
+            </div>
+            <span class="ribbon-label" aria-hidden="true">查询</span>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="工作区">
+            <div class="ribbon-tools">
+              <label class="ribbon-tool">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM8 4v16m8-16v16"/></svg>
+                <select id="browse-view" aria-label="浏览视图" disabled>
+                  <option value="structure">结构</option><option value="relations" disabled>关系</option>
+                  <option value="files" disabled>文件</option><option value="flat">平铺</option>
+                </select>
+              </label>
+            </div>
+            <span class="ribbon-label" aria-hidden="true">工作区</span>
+          </div>
+          <div class="ribbon-group" id="graph-controls" role="group" aria-label="图形显示设置" hidden>
+            <div class="ribbon-tools ribbon-stack">
+              <label class="ribbon-tool" for="graph-spacing">节点间距
+                <select id="graph-spacing"><option value="roomy">宽松</option><option value="spacious">舒展</option><option value="wide">大间距</option></select>
+              </label>
+              <label class="ribbon-tool" for="graph-card-mode">卡片文字
+                <select id="graph-card-mode"><option value="wrap">完整换行</option><option value="fixed">固定尺寸 · 超出省略</option></select>
+              </label>
+              <button class="ribbon-tool" id="graph-depth-toggle" type="button" hidden>展开两层</button>
+            </div>
+            <span class="ribbon-label" aria-hidden="true">图形</span>
+          </div>
+          <div class="ribbon-group" id="relation-controls" role="group" aria-label="关系图筛选" hidden>
+            <div class="ribbon-tools ribbon-stack">
+              <div class="ribbon-tools">
+                <label><input id="relation-depends" type="checkbox" checked>依赖</label>
+                <label title="相关关系始终无向"><input id="relation-related" type="checkbox" checked>相关</label>
+                <label title="箭头从提案指向实现"><input id="relation-proposes" type="checkbox" checked>提案指向实现</label>
+                <label><input id="relation-contains" type="checkbox">结构</label>
+              </div>
+              <label class="ribbon-tool" for="graph-direction">有向边方向
+                <select id="graph-direction"><option value="both">双向</option><option value="outgoing">当前节点指向</option><option value="incoming">指向当前节点</option></select>
+              </label>
+            </div>
+            <span class="ribbon-label" aria-hidden="true">关系筛选</span>
+          </div>
         </div>
-        <button class="quiet-button changes-open ai-search-open" id="ai-search-open" type="button" disabled>AI 搜索预览</button>
-        <button class="quiet-button changes-open" id="changes-open" type="button" disabled>文件变化</button>
-        <div class="top-meta" id="project-meta" aria-live="polite">
-          <span class="meta-dot"></span><span id="project-meta-text">连接本地索引</span>
-        </div>
-        <div class="top-mark">LOCAL <span>READ</span></div>
+        <div class="ribbon-grip" id="ribbon-grip" role="separator" tabindex="0" aria-orientation="horizontal"
+          aria-label="工具栏高度" aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" aria-valuetext="展开"
+          title="向下拖动展开，向上拖动收起"></div>
       </header>
 
-      <main class="workspace">
+      <main class="workspace" id="workspace">
         <aside class="panel navigator" id="concept-navigator" aria-label="概念导航">
           <div class="panel-heading nav-heading">
             <div>
               <p class="eyebrow">PROJECT INDEX</p>
               <h2>概念目录</h2>
             </div>
-            <button class="panel-toggle" id="navigator-toggle" type="button" aria-label="收起概念导航" aria-expanded="true" aria-controls="concept-navigator" title="收起概念导航">‹</button>
             <span class="count-badge" id="concept-count">—</span>
           </div>
           <div class="search-wrap">
@@ -67,64 +113,33 @@
           </div>
         </aside>
 
+        <div class="pane-grip" id="navigator-grip" role="separator" tabindex="0" aria-orientation="vertical"
+          aria-label="概念目录宽度" aria-controls="concept-navigator" aria-valuemin="0" title="拖动调整概念目录宽度"></div>
+
         <section class="panel map-panel" id="map-panel" aria-label="局部关系图">
           <div class="map-toolbar">
             <div class="map-title-group">
-              <p class="eyebrow">LOCAL GRAPH</p>
               <h1 id="selected-title">选择一个 Concept</h1>
               <p class="map-summary" id="selected-summary">沿概念层级定位，再查看局部关系与文件依据。</p>
             </div>
-            <div class="view-switch" role="tablist" aria-label="关系图视图">
-              <button class="view-tab active" id="view-hierarchy" type="button" role="tab" aria-selected="true" data-view="structure">结构</button>
-              <button class="view-tab" id="view-relations" type="button" role="tab" aria-selected="false" data-view="relations">关系</button>
-              <button class="view-tab" id="view-files" type="button" role="tab" aria-selected="false" data-view="files">文件</button>
-              <button class="view-tab" id="view-flat" type="button" role="tab" aria-selected="false" data-view="flat">平铺</button>
-            </div>
-            <button class="panel-toggle map-toggle" id="map-toggle" type="button" aria-label="收起 Map 顶部设置栏" aria-expanded="true" aria-controls="map-panel" title="收起 Map 顶部设置栏">↑</button>
-          </div>
-          <div class="graph-controls" id="graph-controls" aria-label="图形显示设置">
-            <label for="graph-spacing">节点间距</label>
-            <select id="graph-spacing" aria-label="节点间距">
-              <option value="roomy">宽松</option>
-              <option value="spacious">舒展</option>
-              <option value="wide">大间距</option>
-            </select>
-            <span class="control-divider" aria-hidden="true"></span>
-            <label for="graph-card-mode">卡片文字</label>
-            <select id="graph-card-mode" aria-label="卡片文字显示方式">
-              <option value="wrap">完整换行</option>
-              <option value="fixed">固定尺寸 · 超出省略</option>
-            </select>
-            <button class="text-button graph-depth-toggle" id="graph-depth-toggle" type="button">展开两层</button>
-          </div>
-          <div class="relation-controls" id="relation-controls" aria-label="关系图筛选" hidden>
-            <span class="section-label">关系</span>
-            <label><input id="relation-depends" type="checkbox" checked>依赖</label>
-            <label><input id="relation-related" type="checkbox" checked>相关</label>
-            <label><input id="relation-proposes" type="checkbox" checked>提案指向实现</label>
-            <label><input id="relation-contains" type="checkbox">结构</label>
-            <label class="direction-control" for="graph-direction">有向边方向
-              <select id="graph-direction" aria-label="关系方向">
-                <option value="both">双向</option>
-                <option value="outgoing">当前节点指向</option>
-                <option value="incoming">指向当前节点</option>
-              </select>
-            </label>
-            <span class="relation-help">“相关”关系始终无向；提案指向实现的箭头按来源 → 目标显示</span>
           </div>
           <div class="graph-legend" id="graph-legend">
             <span id="graph-legend-lines"><i class="legend-line contains"></i>结构分解</span>
             <span class="graph-scope" id="graph-scope">局部 · 最多 2 层</span>
           </div>
-          <div class="graph-stage" id="graph-stage" aria-live="polite" title="拖动画布空白处，或按住鼠标中键平移">
-            <svg class="graph-links" id="graph-links" aria-hidden="true"></svg>
-            <div class="graph-nodes" id="graph-nodes">
-              <div class="graph-empty">
-                <div class="map-glyph" aria-hidden="true"><span></span><span></span><span></span></div>
-                <strong>从一个概念开始</strong>
-                <p>这里显示当前概念附近的结构与文件映射。</p>
+          <div class="graph-scroll" id="graph-scroll">
+            <div class="graph-stage" id="graph-stage" role="region" tabindex="0" aria-label="可平移的图形画布" aria-live="polite" title="拖动画布空白处，或按住鼠标中键平移">
+              <svg class="graph-links" id="graph-links" aria-hidden="true"></svg>
+              <div class="graph-nodes" id="graph-nodes">
+                <div class="graph-empty">
+                  <div class="map-glyph" aria-hidden="true"><span></span><span></span><span></span></div>
+                  <strong>从一个概念开始</strong>
+                  <p>这里显示当前概念附近的结构与文件映射。</p>
+                </div>
               </div>
             </div>
+            <div class="graph-scroll-track" data-axis="x" aria-hidden="true"><div class="graph-scroll-thumb"></div></div>
+            <div class="graph-scroll-track" data-axis="y" aria-hidden="true"><div class="graph-scroll-thumb"></div></div>
           </div>
           <section class="flat-stream" id="flat-stream" aria-label="Program结构卡片流" hidden>
             <div class="flat-cards" id="flat-cards"></div>
@@ -140,8 +155,9 @@
           </div>
         </section>
 
+        <div class="pane-grip" id="inspector-grip" role="separator" tabindex="0" aria-orientation="vertical"
+          aria-label="检查器宽度" aria-controls="node-inspector" aria-valuemin="0" title="拖动调整检查器宽度"></div>
         <aside class="panel inspector" id="node-inspector" aria-label="概念与文件检查器">
-          <button class="panel-toggle inspector-toggle" id="inspector-toggle" type="button" aria-label="收起检查器" aria-expanded="true" aria-controls="node-inspector" title="收起检查器">›</button>
           <div class="inspector-scroll" id="inspector-scroll">
             <div class="inspector-empty" id="inspector-empty">
               <div class="empty-stamp" aria-hidden="true">R</div>

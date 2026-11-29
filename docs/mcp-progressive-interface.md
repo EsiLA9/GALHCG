@@ -51,7 +51,11 @@ graph_search(target="graph", query=<关键词>, node_types=["Module"])
 
 ## 来源、选择与分页
 
+七个 `graph_*` 工具各返回一个紧凑的 JSON 文本块。客户端从 `content[0].text` 解析结果。参数校验错误保留字段名和修正提示。三个可选管理工具沿用原响应契约。
+
 `graph_search` 默认不读源码、不展开邻接；图内完整 miss 只表示当前图域和筛选范围内零命中。路径/源码必须显式选择，不完整、截断和失败不能解释成不存在。图查询失败保留错误，不暗中换匹配算法或扫描磁盘。图内摘要是保存释义，源码事实仍须读取文件。
+
+`scope_result.status` 描述搜索结果，`effective_scope` 给出筛选范围，顶层提供未查询域和分页状态。图搜索的 `metadata_hash` 和 `revision` 用于比较多页结果是否需要重查，仅在存在下一页或正在续页时返回。
 
 `graph_inspect` 的关键邻居按固定关系/方向组有界选择，保留真实边类型、方向、两端身份、角色与入选理由。它是选集；节点本体、结构、邻接、节点 Evidence 和边 Evidence 的完整性分别描述。密度只是复核线索，不证明节点应拆分。
 
@@ -59,7 +63,7 @@ graph_search(target="graph", query=<关键词>, node_types=["Module"])
 
 继续读取使用响应给出的实际位置，不能按请求页大小推算。游标绑定原查询和必要修订；条件或修订变化时重新开始。所有 `complete` 都仅适用于声明的域/范围；预算截断保留原因。保存 freshness 不是本次当前核验。
 
-文件预览保留行号、版本状态与读取范围，合法未索引文件仍可读取；缺少保存 File 节点不伪造 ID、不自动刷新。目录浏览来自磁盘；清单盘点通过 health inventory 来自已保存数据。
+文件预览保留行号、版本令牌与状态、续读位置；单文件的清单状态从顶层 `index_status` 读取。合法未索引文件仍可读取；缺少保存 File 节点不伪造 ID、不自动刷新。目录浏览来自磁盘；清单盘点通过 health inventory 来自已保存数据。Evidence 续页读取 `node_evidence_page` 或 `edge_evidence_page`；保存的 freshness 观察只代表过去的核验结果。
 
 ## 编辑与诊断
 

@@ -196,7 +196,12 @@ def make_server(
     # Existing registrations are loaded before the server begins accepting requests.
     sync_runtime_projects()
 
-    server = MCPServer(
+    server_class = MCPServer
+    if tool_profile == "simple":
+        from project_preview.progressive_tools import SimpleMCPServer
+
+        server_class = SimpleMCPServer
+    server = server_class(
         "project-preview-mcp",
         instructions=(
             "GALHCG 是本地项目地图与源码导航服务。除 status（可省略 ID 以发现项目）、resolve_project 和 initialize_project（需显式传 workspace_path/name，默认 dry_run=true）外，"

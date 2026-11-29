@@ -4,7 +4,10 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from project_preview.server import (
     _EvidenceInput, _MapEdgeInput, _MapNodeInput, _MigrationMoveInput,
@@ -109,6 +112,29 @@ class HealthOptions(ClosedInput):
     include_unchanged: bool | None = None
 
 
+def _json_result(result: dict[str, Any], *, is_error: bool = False) -> CallToolResult:
+    # One text block also works for clients that only read MCP content.
+    payload = json.dumps(result, ensure_ascii=False, separators=(',', ':'))
+    return CallToolResult(content=[TextContent(type='text', text=payload)], is_error=is_error)
+
+
+class SimpleMCPServer(MCPServer):
+    async def call_tool(self, name, arguments, context=None):
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            validation = exc.__cause__
+            if not name.startswith('graph_') or not isinstance(validation, ValidationError):
+                raise
+            errors = validation.errors(include_input=False, include_context=False, include_url=False)
+            return _json_result({
+                'ok': False, 'error': 'invalid_input', 'request_executed': False,
+                'errors': [{'field': '.'.join(map(str, error['loc'])), 'message': error['msg']}
+                           for error in errors[:5]],
+                'errors_complete': len(errors) <= 5,
+            }, is_error=True)
+
+
 def register_progressive_tools(server, index, select_project, sync_runtime_projects, *, enable_admin=False):
     from project_preview.progressive_read import ProgressiveRead
     from project_preview.progressive_edit import ProgressiveEdit
@@ -125,12 +151,54 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         result = select_project(project_id)
         return result if isinstance(result, dict) else None
 
-    def present(result):
-        """Drop legacy long advice, preserving business records and page domains."""
+    def present(result) -> CallToolResult:
+        """Keep facts, scope boundaries, and the fields needed for the next call."""
         optional = {'work', 'budget', 'elapsed_ms', 'parameter_feedback', 'parameter_sources',
                     'default_sources', 'read_guidance', 'freshness_guidance',
                     'migration_guidance', 'batch_guidance'}
         result = {key: value for key, value in result.items() if key not in optional}
+        if result.get('ok') and 'module_page' in result:
+            result.pop('effective_scope', None)
+            for key in ('metadata_diagnostic', 'glossary'):
+                if result.get(key) is None:
+                    result.pop(key, None)
+            for key in ('module_page', 'scope_page', 'semantic_catalog'):
+                page = result.get(key)
+                if isinstance(page, dict) and 'continuation' in page:
+                    result[key] = {field: value for field, value in page.items()
+                                   if field not in {'continue_with', 'continuation_arguments'}}
+        if result.get('ok') and 'scope_result' in result:
+            scope = result.get('effective_scope') or {}
+            result['scope_result'] = {key: value for key, value in result['scope_result'].items()
+                                      if key not in result or result[key] != value}
+            for field in ('effective_query', 'scope_note', 'selection', 'mode'):
+                result.pop(field, None)
+            result['effective_scope'] = {
+                key: value for key, value in scope.items()
+                if key in {'query', 'scope_name', 'node_types', 'lifecycles', 'case_sensitive',
+                           'directory', 'file_path', 'include', 'exclude'}
+                and value is not None and (key not in result or result[key] != value)
+            }
+            if result.get('target') == 'graph' and result.get('next_offset') is None and not scope.get('offset'):
+                for field in ('metadata_hash', 'revision', 'snapshot'):
+                    result.pop(field, None)
+        if result.get('ok') and result.get('kind') in {'file', 'batch'}:
+            result.pop('effective_scope', None)
+            result['source'] = {key: value for key, value in result['source'].items()
+                                if key not in {'index_status', 'version_token_status'}}
+        if result.get('ok') and result.get('view') == 'evidence':
+            result.pop('freshness_check', None)
+            if result.get('evidence_page') == result.get('edge_evidence_page'):
+                result.pop('evidence_page', None)
+            result['completeness'] = {
+                key: value for key, value in result['completeness'].items()
+                if value != result.get(f'{key}_page')
+            }
+            if not result['completeness']:
+                del result['completeness']
+        if result.get('view') == 'card' and isinstance(result.get('selection'), dict):
+            result['selection'] = {key: value for key, value in result['selection'].items()
+                                   if key not in {'ordering', 'remaining_access'}}
         # These declared edge fields are prose explanations, not graph facts.
         # Keep actual relation/direction/endpoints/roles and independent pages.
         for field in ('edges', 'key_neighbors', 'shortest_path'):
@@ -145,15 +213,16 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         if isinstance(result.get('relation_groups'), list):
             result['relation_groups'] = [item for item in result['relation_groups'] if item.get('total')]
             result['relation_group_display'] = 'nonempty_direct_groups'
-        size = len(json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+        reply = _json_result(result)
+        size = len(reply.content[0].text.encode('utf-8'))
         if size <= 48_000:
-            return result
-        return {'ok': False, 'project_id': result.get('project_id'), 'error': 'output_budget',
+            return reply
+        return _json_result({'ok': False, 'project_id': result.get('project_id'), 'error': 'output_budget',
                 'message': '必要结果和导航超过输出预算；请缩小范围或页大小重新查询。',
                 'effective_scope': result.get('effective_scope', result.get('scope')),
                 'complete': False, 'truncated': True, 'stop_reason': 'output_budget',
                 'errors_complete': False, 'output_byte_limit': 48_000,
-                'request_executed': True, 'read_only': True}
+                'request_executed': True, 'read_only': True})
 
     @server.tool()
     def graph_project(
@@ -166,18 +235,18 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         module_limit: Annotated[int, Field(ge=1, le=32)] = 8,
         catalog_offset: Annotated[int, Field(ge=0)] = 0,
         catalog_limit: Annotated[int, Field(ge=1, le=32)] = 8,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """认识项目：路径与 ID 二选一，核对身份、简介和直接模块；expand 显式展开。"""
         if (workspace_path is None) == (project_id is None):
-            return {'ok': False, 'error': 'invalid_input', 'message': 'workspace_path 与 project_id 必须二选一。', 'request_executed': False}
+            return _json_result({'ok': False, 'error': 'invalid_input', 'message': 'workspace_path 与 project_id 必须二选一。', 'request_executed': False})
         if project_id is not None:
             error = selected(project_id)
             if error:
-                return error
+                return _json_result(error)
         else:
             diagnostics = sync_runtime_projects()
             if diagnostics.get('ok') is not True:
-                return diagnostics
+                return _json_result(diagnostics)
         return present(read.project(workspace_path=workspace_path, project_id=project_id, expand=expand,
                             scope_offset=scope_offset, scope_limit=scope_limit,
                             module_offset=module_offset, module_limit=module_limit,
@@ -198,11 +267,11 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         lifecycles: list[Lifecycle] | None = None,
         context_lines: Annotated[int, Field(ge=0, le=5)] = 0,
         scope_name: Annotated[str, Field(min_length=1, max_length=64)] | None = None,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """找实体：query 为字符串或最多 8 个词组的列表，服务端按并集去重排序并以 matched_queries 标注命中来源；路径和源码域显式选择，不自动回退。"""
         error = selected(project_id)
         if error:
-            return error
+            return _json_result(error)
         return present(read.search(project_id, query, target=target, limit=limit, offset=offset,
                            directory=directory, include=include, exclude=exclude,
                            case_sensitive=case_sensitive, node_types=node_types, lifecycles=lifecycles,
@@ -224,11 +293,11 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         edge_id: Annotated[str, Field(min_length=1, max_length=160)] | None = None,
         evidence_owner: Literal['node', 'edge'] = 'node',
         limit: Annotated[int, Field(ge=1, le=20)] = 8,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """看节点：默认卡片与可解释邻居选集；关系、文件、Evidence 和多跳按视图展开。"""
         error = selected(project_id)
         if error:
-            return error
+            return _json_result(error)
         return present(read.inspect(project_id, node_id, view=view, relations=relations, direction=direction,
                             max_depth=max_depth, node_limit=node_limit, edge_limit=edge_limit, cursor=cursor,
                             evidence_offset=evidence_offset, evidence_limit=evidence_limit,
@@ -246,11 +315,11 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         line_count: Annotated[int, Field(ge=1, le=500)] = 80,
         limit: Annotated[int, Field(ge=1, le=500)] = 100,
         include_directories: bool = False,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """读磁盘：有界源码、行号和版本令牌；显式目录/批读，索引状态独立，不刷新。"""
         error = selected(project_id)
         if error:
-            return error
+            return _json_result(error)
         items = [item.model_dump(exclude_unset=True) for item in requests] if requests is not None else None
         return present(read.read(project_id, path=path, kind=kind, requests=items, offset=offset,
                          directory=directory, start_line=start_line, line_count=line_count,
@@ -262,13 +331,13 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         changes: Annotated[list[Change], Field(min_length=1, max_length=32)],
         phase: Literal['plan', 'apply'] = 'plan',
         expected_revision: Annotated[int, Field(ge=0)] | None = None,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """改语义图：默认差异预览；apply 重传变更及预览修订，事务内复验后原子提交。"""
         error = selected(project_id)
         if error:
-            return error
-        return edit.edit(project_id, [item.model_dump(exclude_unset=True) for item in changes],
-                         phase=phase, expected_revision=expected_revision)
+            return _json_result(error)
+        return _json_result(edit.edit(project_id, [item.model_dump(exclude_unset=True) for item in changes],
+                          phase=phase, expected_revision=expected_revision))
 
     @server.tool()
     def graph_health(
@@ -278,11 +347,11 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         node_id: _NodeIdInput | None = None,
         moves: Annotated[list[_MigrationMoveInput], Field(min_length=1, max_length=16)] | None = None,
         options: HealthOptions | None = None,
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """局部只读诊断：默认保存状态；显式 changed/disk 才检查磁盘，不刷新或自动修复。"""
         error = selected(project_id)
         if error:
-            return error
+            return _json_result(error)
         return present(health.health(project_id, check=check, directory=directory, node_id=node_id,
                              moves=[item.model_dump(exclude_unset=True) for item in moves] if moves is not None else None,
                              **(options.model_dump(exclude_unset=True) if options is not None else {})))
@@ -291,7 +360,7 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
     async def graph_help(
         topic: Literal['start', 'search', 'inspect', 'read', 'edit', 'health', 'admin', 'errors'] = 'start',
         detail: Literal['brief', 'examples', 'schema'] = 'brief',
-    ) -> dict[str, Any]:
+    ) -> CallToolResult:
         """按主题查看真实注册能力、字段与示例；不解锁工具，不是其他操作的前提。"""
         tools = await server.list_tools()
         chosen = {'start': ['graph_project', 'graph_search', 'graph_inspect', 'graph_read'],

@@ -34,6 +34,7 @@ preview(path="<map_view 或源码搜索返回的项目内路径>", project_id="<
 | 连接服务并查询 GALHCG 或其他本地项目 | [快速接入与首次调用](docs/quickstart.md) |
 | 查工具参数、分页行为、索引边界或语义图写入流程 | [MCP 工具与行为参考](docs/tool-reference.md) |
 | 使用本地审阅界面、备份索引或导出报告 | [本地界面、备份与导出](docs/operations.md) |
+| 设计或修改本地审阅界面 | [前端设计知识](ui-style/00-index.md) |
 | 在自己的项目中长期使用 GALHCG | [目标项目 Agent 约定](agentsForOther.md)与[安装说明](AGENTSREADME.md) |
 | 参与开发或查看历史验证记录 | [开发与验证说明](docs/development.md) |
 

@@ -10,6 +10,11 @@
     wide: { horizontal: 216, vertical: 112 },
   };
   const GRAPH_PREFERENCES_KEY = "project-preview-ui.graph-preferences.v1";
+  const RIBBON_PREFERENCE_KEY = "project-preview-ui.ribbon-density.v1";
+  const PANE_DEFAULTS = { navigator: 258, inspector: 368 };
+  const PANE_TUCK_WIDTH = 16;
+  const PANE_REOPEN_ROOM = 24;
+  const GRAPH_MARGIN = GRAPH_CARD_WIDTH / 2 + 32;
   const state = {
     projects: [], project: null, projectId: null, rootId: null,
     treeCache: new Map(), expanded: new Set(), treeSearch: "", searchSequence: 0,
@@ -19,12 +24,11 @@
     flatData: { nodes: new Map() }, flatCursor: null, flatResult: null,
     flatLoading: false, flatError: null, flatSequence: 0,
     graphData: { nodes: new Map(), edges: new Map() },
-    ancestorCursor: null, ancestorResult: null, graphCursor: null,
-    moduleFilesCursor: null, moduleFilesResult: null,
-    graphResult: null, graphErrors: new Set(), mappings: { nodes: new Map(), edges: new Map() }, mappingCursor: null,
+    structureBranches: new Map(), structurePositions: new Map(), graphOrigin: null,
+    graphCursor: null,
+    graphResult: null, mappings: { nodes: new Map(), edges: new Map() }, mappingCursor: null,
     graphSpacing: "roomy", graphCardMode: "wrap", graphDepth: 1,
-    navigatorCollapsed: false, inspectorCollapsed: false, mapToolbarCollapsed: false, graphPan: null,
-    graphMargins: { left: GRAPH_CARD_WIDTH / 2 + 32, right: GRAPH_CARD_WIDTH / 2 + 32 },
+    paneWidths: { ...PANE_DEFAULTS }, graphPan: null,
     graphRelations: ["depends_on", "related_to", "proposes_for"], graphDirection: "both", graphFocusPending: false,
     sourcePath: null, sourceMeta: null, preview: null, previewNextLine: null, previewMode: "page",
     contextSequence: 0, graphSequence: 0, mappingSequence: 0, sourceSequence: 0,
@@ -84,29 +88,146 @@
     return button;
   }
 
-  function setPanelCollapsed(name, collapsed) {
-    const panel = name === "navigator" ? $("concept-navigator") : $("node-inspector");
-    const button = name === "navigator" ? $("navigator-toggle") : $("inspector-toggle");
-    const label = name === "navigator" ? "概念导航" : "检查器";
-    state[`${name}Collapsed`] = collapsed;
-    panel.classList.toggle("is-collapsed", collapsed);
-    button.setAttribute("aria-expanded", String(!collapsed));
-    button.setAttribute("aria-label", `${collapsed ? "展开" : "收起"}${label}`);
-    button.title = `${collapsed ? "展开" : "收起"}${label}`;
-    button.textContent = name === "navigator"
-      ? (collapsed ? "›" : "‹")
-      : (collapsed ? "‹" : "›");
+  function bindResizeGrip(grip, read, apply, commit) {
+    let drag = null;
+    grip.addEventListener("pointerdown", (event) => {
+      if (drag || event.button !== 0 || event.isPrimary === false) return;
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, original: read() };
+      grip.setPointerCapture(event.pointerId);
+      grip.setAttribute("data-dragging", "");
+      event.preventDefault();
+    });
+    grip.addEventListener("pointermove", (event) => {
+      if (drag?.id === event.pointerId) apply(drag.original, event.clientX - drag.x, event.clientY - drag.y);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      grip.addEventListener(type, (event) => {
+        if (drag?.id !== event.pointerId) return;
+        const original = drag.original;
+        drag = null;
+        grip.removeAttribute("data-dragging");
+        if (grip.hasPointerCapture(event.pointerId)) grip.releasePointerCapture(event.pointerId);
+        if (type === "pointercancel") apply(original, 0, 0);
+        else if (read() !== original) commit();
+      });
+    }
   }
 
-  function setMapToolbarCollapsed(collapsed) {
-    const panel = $("map-panel");
-    const button = $("map-toggle");
-    state.mapToolbarCollapsed = collapsed;
-    panel.classList.toggle("is-toolbar-collapsed", collapsed);
-    button.setAttribute("aria-expanded", String(!collapsed));
-    button.setAttribute("aria-label", collapsed ? "展开 Map 顶部设置栏" : "收起 Map 顶部设置栏");
-    button.title = collapsed ? "展开 Map 顶部设置栏" : "收起 Map 顶部设置栏";
-    button.textContent = collapsed ? "↓" : "↑";
+  function bindRibbon() {
+    const toolbar = $("workbench-toolbar");
+    const grip = $("ribbon-grip");
+    const read = () => toolbar.dataset.density;
+    const set = (density) => {
+      toolbar.dataset.density = density;
+      const expanded = density === "expanded";
+      grip.setAttribute("aria-valuenow", expanded ? "1" : "0");
+      grip.setAttribute("aria-valuetext", expanded ? "展开" : "紧凑");
+      positionCardFilePreview();
+    };
+    const save = () => {
+      try { localStorage.setItem(RIBBON_PREFERENCE_KEY, read()); }
+      catch { /* Keep the current density for this session. */ }
+    };
+    try {
+      if (localStorage.getItem(RIBBON_PREFERENCE_KEY) === "compact") set("compact");
+    } catch { /* Keep the expanded default. */ }
+    bindResizeGrip(grip, read, (original, _x, y) => {
+      const density = y >= 20 ? "expanded" : y <= -20 ? "compact" : original;
+      if (density !== read()) set(density);
+    }, save);
+    grip.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      set(event.key === "ArrowUp" ? "compact" : "expanded");
+      save();
+    });
+  }
+
+  function paneWidthBudget() {
+    const width = $("workspace").clientWidth;
+    const center = Math.min(260, Math.round(width * .45));
+    return Math.max(0, width - 16 - center);
+  }
+
+  function otherPane(name) {
+    return name === "navigator" ? "inspector" : "navigator";
+  }
+
+  function paneWidthLimit(name, budget = paneWidthBudget()) {
+    return Math.max(0, budget - Math.max(PANE_REOPEN_ROOM, state.paneWidths[otherPane(name)]));
+  }
+
+  function updatePaneWidths() {
+    const budget = paneWidthBudget();
+    for (const [name, width] of Object.entries(state.paneWidths)) {
+      const pane = $(name === "navigator" ? "concept-navigator" : "node-inspector");
+      const grip = $(`${name}-grip`);
+      const tucked = width === 0;
+      if (tucked && pane.contains(document.activeElement)) grip.focus({ preventScroll: true });
+      pane.inert = tucked;
+      pane.classList.toggle("is-tucked", tucked);
+      grip.toggleAttribute("data-tucked", tucked);
+      grip.setAttribute("aria-valuemax", String(paneWidthLimit(name, budget)));
+      grip.setAttribute("aria-valuenow", String(width));
+      grip.setAttribute("aria-valuetext", tucked ? "已贴边，向内拉出" : `${width} 像素`);
+      $("workspace").style.setProperty(`--${name}-width`, `${width}px`);
+    }
+    positionCardFilePreview();
+  }
+
+  function setPaneWidth(name, width) {
+    const next = Math.min(paneWidthLimit(name), Math.round(width));
+    const clamped = next <= PANE_TUCK_WIDTH ? 0 : next;
+    if (state.paneWidths[name] === clamped) return;
+    state.paneWidths[name] = clamped;
+    updatePaneWidths();
+  }
+
+  function fitPanes() {
+    const widths = state.paneWidths;
+    const budget = paneWidthBudget();
+    const max = Math.max(0, budget - PANE_REOPEN_ROOM);
+    widths.navigator = Math.min(widths.navigator, max);
+    widths.inspector = Math.min(widths.inspector, max);
+    const total = widths.navigator + widths.inspector;
+    if (total > budget) {
+      const left = Math.floor(widths.navigator * budget / total);
+      const right = budget - left;
+      widths.navigator = left > PANE_TUCK_WIDTH ? left : 0;
+      widths.inspector = right > PANE_TUCK_WIDTH ? right : 0;
+    }
+    updatePaneWidths();
+  }
+
+  function refreshGraphSize() {
+    if (!state.flatMode && state.graphData.nodes.size) renderGraph({ preservePreview: true });
+  }
+
+  function revealPane(name) {
+    const budget = paneWidthBudget();
+    const readable = Math.min(160, budget - PANE_REOPEN_ROOM);
+    if (state.paneWidths[name] >= readable) return;
+    const other = otherPane(name);
+    const remaining = budget - readable;
+    if (state.paneWidths[other] > remaining) setPaneWidth(other, remaining);
+    setPaneWidth(name, PANE_DEFAULTS[name]);
+    refreshGraphSize();
+  }
+
+  function bindPaneGrip(name, direction) {
+    const grip = $(`${name}-grip`);
+    const read = () => state.paneWidths[name];
+    bindResizeGrip(grip, read, (original, x) => setPaneWidth(name, original + direction * x), refreshGraphSize);
+    grip.addEventListener("pointercancel", refreshGraphSize);
+    grip.addEventListener("keydown", (event) => {
+      const offset = event.key === "ArrowLeft" ? -direction : event.key === "ArrowRight" ? direction : 0;
+      if (!offset && event.key !== "Home" && event.key !== "End") return;
+      event.preventDefault();
+      const target = offset ? read() + 32 * offset : event.key === "Home" ? 0 : paneWidthBudget();
+      setPaneWidth(name, target);
+      if (target !== 0 && read() === 0 && (offset > 0 || event.key === "End")) revealPane(name);
+      else refreshGraphSize();
+    });
   }
 
   function bindGraphPanning() {
@@ -149,27 +270,79 @@
     });
   }
 
-  function measureGraphMargins() {
-    const stage = $("graph-stage").getBoundingClientRect();
-    const cardHalfWidth = GRAPH_CARD_WIDTH / 2;
-    const base = cardHalfWidth + 32;
-    if (!state.navigatorCollapsed) {
-      const panel = $("concept-navigator").getBoundingClientRect();
-      state.graphMargins.left = Math.max(base, panel.right - stage.left + cardHalfWidth + 12);
+  function bindGraphScrollbars() {
+    const region = $("graph-scroll");
+    const stage = $("graph-stage");
+    const refreshers = [];
+    const motion = (event) => {
+      region.toggleAttribute("data-pointer-inside", event.pointerType !== "touch");
+    };
+    region.addEventListener("pointerenter", motion);
+    region.addEventListener("pointermove", motion);
+    region.addEventListener("pointerleave", () => region.removeAttribute("data-pointer-inside"));
+    for (const track of region.querySelectorAll(".graph-scroll-track")) {
+      const thumb = track.firstElementChild;
+      const horizontal = track.dataset.axis === "x";
+      const position = horizontal ? "scrollLeft" : "scrollTop";
+      const viewportSize = horizontal ? "clientWidth" : "clientHeight";
+      const scrollSize = horizontal ? "scrollWidth" : "scrollHeight";
+      const coordinate = horizontal ? "clientX" : "clientY";
+      let range = 0;
+      let travel = 0;
+      let drag = null;
+      const refresh = () => {
+        const length = track[viewportSize];
+        range = stage[scrollSize] - stage[viewportSize];
+        thumb.hidden = range <= 0 || length <= 0;
+        if (thumb.hidden) return;
+        const size = Math.min(length, Math.max(24, length * stage[viewportSize] / stage[scrollSize]));
+        travel = length - size;
+        const offset = travel * Math.max(0, Math.min(1, stage[position] / range));
+        thumb.style[horizontal ? "width" : "height"] = `${size}px`;
+        thumb.style.transform = `translate${horizontal ? "X" : "Y"}(${offset}px)`;
+      };
+      refreshers.push(refresh);
+      thumb.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || event.pointerType === "touch" || !travel || drag) return;
+        event.preventDefault();
+        state.graphFocusPending = false;
+        drag = { id: event.pointerId, start: event[coordinate], scroll: stage[position] };
+        thumb.setPointerCapture(event.pointerId);
+        thumb.setAttribute("data-dragging", "");
+      });
+      thumb.addEventListener("pointermove", (event) => {
+        if (drag?.id !== event.pointerId || !travel || range <= 0) return;
+        stage[position] = drag.scroll + (event[coordinate] - drag.start) * range / travel;
+      });
+      for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        thumb.addEventListener(type, (event) => {
+          if (drag?.id !== event.pointerId) return;
+          drag = null;
+          thumb.removeAttribute("data-dragging");
+          if (thumb.hasPointerCapture(event.pointerId)) thumb.releasePointerCapture(event.pointerId);
+          const bounds = region.getBoundingClientRect();
+          region.toggleAttribute("data-pointer-inside", type === "pointerup"
+            && event.clientX >= bounds.left && event.clientX < bounds.right
+            && event.clientY >= bounds.top && event.clientY < bounds.bottom);
+        });
+      }
+      thumb.addEventListener("wheel", (event) => {
+        const factorX = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientWidth : 1;
+        const factorY = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+        stage.scrollLeft += (event.deltaX || (event.shiftKey ? event.deltaY : 0)) * factorX;
+        if (!event.shiftKey) stage.scrollTop += event.deltaY * factorY;
+        state.graphFocusPending = false;
+        event.preventDefault();
+      }, { passive: false });
     }
-    if (!state.inspectorCollapsed) {
-      const panel = $("node-inspector").getBoundingClientRect();
-      state.graphMargins.right = Math.max(base, stage.right - panel.left + cardHalfWidth + 12);
-    }
+    const refresh = () => refreshers.forEach((update) => update());
+    stage.addEventListener("scroll", refresh, { passive: true });
+    const observer = new ResizeObserver(refresh);
+    observer.observe(stage);
+    observer.observe($("graph-nodes"));
+    refresh();
   }
 
-  function initializePanels() {
-    measureGraphMargins();
-    if (window.matchMedia("(max-width: 930px)").matches) {
-      setPanelCollapsed("navigator", true);
-      setPanelCollapsed("inspector", true);
-    }
-  }
 
   function showToast(message, isError = false) {
     const toast = $("toast");
@@ -244,7 +417,8 @@
       return;
     }
     const rect = active.anchor.getBoundingClientRect();
-    if (rect.bottom < 0 || rect.top > window.innerHeight) {
+    const stage = $("graph-stage").getBoundingClientRect();
+    if (rect.bottom <= stage.top || rect.top >= stage.bottom || rect.right <= stage.left || rect.left >= stage.right) {
       closeCardFilePreview();
       return;
     }
@@ -429,11 +603,8 @@
     if (!node || node.type !== "Concept") return;
     if (state.selectedNodeId !== node.node_id) await selectNode({ id: node.node_id, ...node });
     if (state.selectedNodeId !== node.node_id) return;
-    if (state.flatMode) leaveFlatView();
-    state.graphMode = "files";
-    updateGraphTabs();
-    await loadGraph(true);
-    $("view-files").focus();
+    await setBrowseView("files");
+    $("browse-view").focus();
   }
 
   function friendlyError(error) {
@@ -824,7 +995,7 @@
   }
 
   function setProjectActionsEnabled(enabled) {
-    for (const id of ["concept-search", "tree-reload", "tree-refresh", "changes-open", "ai-search-open", "node-create-open"]) {
+    for (const id of ["concept-search", "tree-reload", "tree-refresh", "changes-open", "ai-search-open", "node-create-open", "browse-view"]) {
       $(id).disabled = !enabled;
     }
   }
@@ -936,14 +1107,7 @@
     state.flatError = null;
     state.graphDepth = 1;
     state.graphFocusPending = true;
-    state.graphData = { nodes: new Map(), edges: new Map() };
-    state.ancestorCursor = null;
-    state.ancestorResult = null;
-    state.graphCursor = null;
-    state.moduleFilesCursor = null;
-    state.moduleFilesResult = null;
-    state.graphResult = null;
-    state.graphErrors = new Set();
+    resetGraphData();
     state.mappings = { nodes: new Map(), edges: new Map() };
     state.mappingCursor = null;
     state.mappingResult = null;
@@ -961,7 +1125,7 @@
     renderInspector();
     updateGraphTabs();
     $("flat-stream").hidden = true;
-    $("graph-stage").hidden = false;
+    $("graph-scroll").hidden = false;
     renderGraphEmpty("正在读取项目结构…");
     await Promise.allSettled([
       fetchTreeChildren(state.rootId, true),
@@ -1279,7 +1443,9 @@
   async function selectNode(node) {
     if (!node || !node.id) return;
     const changed = state.selectedNodeId !== node.id;
-    if (changed) state.graphDepth = 1;
+    const keepStructure = state.graphMode === "structure" && state.graphData.nodes.size > 0
+      && state.structureBranches.size > 0;
+    if (changed) state.graphDepth = (keepStructure && state.structureBranches.get(node.id)?.depth) || 1;
     state.contextSequence += 1;
     state.graphSequence += 1;
     state.mappingSequence += 1;
@@ -1288,14 +1454,6 @@
     if (changed) state.graphFocusPending = true;
     updateSelectionHeader(node);
     state.context = null;
-    state.graphData = { nodes: new Map(), edges: new Map() };
-    state.ancestorCursor = null;
-    state.ancestorResult = null;
-    state.graphCursor = null;
-    state.moduleFilesCursor = null;
-    state.moduleFilesResult = null;
-    state.graphResult = null;
-    state.graphErrors = new Set();
     state.mappings = { nodes: new Map(), edges: new Map() };
     state.mappingCursor = null;
     state.mappingResult = null;
@@ -1324,7 +1482,7 @@
     $("graph-more").hidden = true;
     $("graph-status").classList.remove("is-warning");
     renderInspector();
-    const tasks = [loadGraph(true).catch((error) => showToast(friendlyError(error), true))];
+    const tasks = [loadGraph(true, { keepStructure }).catch((error) => showToast(friendlyError(error), true))];
     if (node.type === "Concept" || node.type === "Module") {
       tasks.push(loadContext().catch((error) => showToast(friendlyError(error), true)));
     }
@@ -1341,22 +1499,18 @@
   function updateGraphTabs() {
     const canShowRelations = ["Concept", "Module"].includes(state.selectedNode?.type);
     const canMapFiles = state.selectedNode?.type === "Concept";
-    $("view-files").disabled = !canMapFiles;
-    $("view-relations").disabled = !canShowRelations;
+    const view = $("browse-view");
+    view.querySelector('[value="files"]').disabled = !canMapFiles;
+    view.querySelector('[value="relations"]').disabled = !canShowRelations;
     if (!canMapFiles && state.graphMode === "files") state.graphMode = "structure";
     if (!canShowRelations && state.graphMode === "relations") state.graphMode = "structure";
-    for (const button of [$("view-hierarchy"), $("view-relations"), $("view-files"), $("view-flat")]) {
-      const active = button.dataset.view === "flat" ? state.flatMode
-        : !state.flatMode && button.dataset.view === state.graphMode;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-selected", String(active));
-    }
+    view.value = state.flatMode ? "flat" : state.graphMode;
     $("relation-controls").hidden = state.flatMode || state.graphMode !== "relations";
     $("graph-depth-toggle").hidden = state.flatMode || state.graphMode !== "structure";
     $("graph-legend").hidden = state.flatMode;
     $("graph-controls").hidden = state.flatMode;
     $("graph-status").hidden = state.flatMode;
-    $("graph-stage").hidden = state.flatMode;
+    $("graph-scroll").hidden = state.flatMode;
     $("flat-stream").hidden = !state.flatMode;
     $("graph-depth-toggle").textContent = state.graphDepth === 1 ? "展开两层" : "收起到一层";
     const total = state.project?.semantic_map?.semantic_edge_count;
@@ -1366,7 +1520,7 @@
       ? ["maps_to", "1 hop"]
       : state.graphMode === "relations"
         ? [state.graphRelations.map(relationName).join("+ ") || "未选择关系", directionName(state.graphDirection), "1 hop"]
-        : ["contains", "祖先最多 2 层", `子孙 ${state.graphDepth} hop`];
+        : ["contains", "逐步展开", `当前节点向下 ${state.graphDepth} 层`];
     if (state.graphMode === "structure" && state.selectedNode?.type === "Module") scopeParts.push("模块文件 1 hop");
     scopeParts.push(`全库 ${total ?? "—"} 边`);
     $("graph-scope").textContent = scopeParts.join(" · ");
@@ -1382,6 +1536,25 @@
       item.append(el("i", `legend-line ${relationClass(relation)}`), document.createTextNode(relationName(relation)));
       legendHost.append(item);
     }
+  }
+
+  async function setBrowseView(view) {
+    const option = [...$("browse-view").options].find((item) => item.value === view);
+    if (!option || option.disabled || $("browse-view").disabled) return;
+    if (view === (state.flatMode ? "flat" : state.graphMode)) return;
+    closeCardFilePreview();
+    if (view === "flat") {
+      state.flatMode = true;
+      updateGraphTabs();
+      if (!state.flatResult && !state.flatLoading) await loadFlat(true);
+      else renderFlatStream();
+      return;
+    }
+    const keepStructure = state.flatMode && view === "structure" && state.graphMode === "structure";
+    leaveFlatView();
+    state.graphMode = view;
+    updateGraphTabs();
+    await loadGraph(true, { keepStructure });
   }
 
   function relationName(relation) {
@@ -1410,93 +1583,121 @@
     updateGraphTabs();
   }
 
-  async function loadGraph(reset) {
+  function resetGraphData() {
+    state.graphData = { nodes: new Map(), edges: new Map() };
+    state.structureBranches.clear();
+    state.structurePositions.clear();
+    state.graphOrigin = null;
+    state.graphCursor = null;
+    state.graphResult = null;
+  }
+
+  function structureScopes(branch) {
+    const types = ["Project", "Module", "Concept"];
+    return [
+      { key: "ancestors", direction: "incoming", depth: 2, types },
+      { key: "descendants", direction: "outgoing", depth: 1, types },
+      ...(branch.depth === 2 ? [{ key: "grandchildren", direction: "outgoing", depth: 2, types }] : []),
+      ...(branch.type === "Module"
+        ? [{ key: "moduleFiles", direction: "outgoing", depth: 1, types: ["Module", "File"] }]
+        : []),
+    ];
+  }
+
+  function mergeStructureBranches() {
+    const nodes = new Map();
+    const edges = new Map();
+    for (const branch of state.structureBranches.values()) {
+      for (const { key } of structureScopes(branch)) {
+        const scope = branch.scopes.get(key);
+        if (!scope) continue;
+        for (const [id, node] of scope.nodes) nodes.set(id, node);
+        for (const [id, edge] of scope.edges) edges.set(id, edge);
+      }
+    }
+    state.graphData = { nodes, edges };
+  }
+
+  async function loadStructure(reset, isCurrent) {
+    const nodeId = state.selectedNodeId;
+    let branch = state.structureBranches.get(nodeId);
+    if (!branch) {
+      branch = { id: nodeId, type: state.selectedNode.type, depth: state.graphDepth, scopes: new Map() };
+      state.structureBranches.set(nodeId, branch);
+    }
+    branch.depth = state.graphDepth;
+
+    // Finish the selected branch's pages first, then continue other visible branches.
+    if (!reset) {
+      const pending = (item) => structureScopes(item).some(({ key }) => {
+        const scope = item.scopes.get(key);
+        return scope?.error || scope?.result?.next_cursor;
+      });
+      branch = pending(branch) ? branch : [...state.structureBranches.values()].find(pending);
+      if (!branch) return;
+    }
+    const requests = [];
+    for (const spec of structureScopes(branch)) {
+      const scope = branch.scopes.get(spec.key);
+      if (scope && !scope.error && (reset || !scope.result?.next_cursor)) continue;
+      const cursor = scope?.result?.next_cursor;
+      requests.push({ spec, promise: postJson("/api/traverse", {
+        project_id: state.projectId, start_node_id: branch.id, relations: ["contains"],
+        direction: spec.direction, max_depth: spec.depth, node_limit: 50, edge_limit: 100,
+        cursor: cursor || null, node_types: spec.types,
+      }) });
+    }
+    const settled = await Promise.allSettled(requests.map(({ promise }) => promise));
+    if (!isCurrent()) return;
+    const ancestors = settled[requests.findIndex(({ spec }) => spec.key === "ancestors")];
+    if (reset && state.graphData.nodes.size && !state.graphData.nodes.has(nodeId) && ancestors?.status === "fulfilled") {
+      const connects = settled.some((item) => item.status === "fulfilled"
+        && item.value.nodes?.some((node) => state.graphData.nodes.has(node.node_id)));
+      if (!connects) {
+        resetGraphData();
+        state.structureBranches.set(branch.id, branch);
+      }
+    }
+    let firstError = null;
+    for (let index = 0; index < requests.length; index += 1) {
+      const { spec } = requests[index];
+      const result = settled[index];
+      const scope = branch.scopes.get(spec.key) || { nodes: new Map(), edges: new Map() };
+      branch.scopes.set(spec.key, scope);
+      if (result.status === "rejected") {
+        scope.error = true;
+        firstError ||= result.reason;
+        continue;
+      }
+      scope.error = false;
+      scope.result = result.value;
+      for (const node of result.value.nodes || []) scope.nodes.set(node.node_id, node);
+      for (const edge of result.value.edges || []) scope.edges.set(edge.edge_id, edge);
+    }
+    mergeStructureBranches();
+    if (!state.flatMode) renderGraph({ preservePreview: state.structurePositions.size > 0 });
+    if (firstError) throw firstError;
+  }
+
+  async function loadGraph(reset, { keepStructure = false } = {}) {
     if (!state.projectId || !state.selectedNodeId) return;
-    if (reset) invalidateCardFilePreviewCache();
     const sequence = ++state.graphSequence;
     const projectId = state.projectId;
     const nodeId = state.selectedNodeId;
     const mode = state.graphMode;
-    const relations = mode === "files" ? ["maps_to"]
-      : mode === "relations" ? selectedGraphRelations() : ["contains"];
-    const direction = mode === "relations" ? state.graphDirection
-      : "outgoing";
-    const nodeTypes = mode === "files" ? ["Concept", "File"]
-      : mode === "relations"
-        ? (state.selectedNode?.type === "Module" && relations.includes("contains")
-          ? ["Module", "Concept", "File"] : ["Module", "Concept"])
-        : ["Project", "Module", "Concept"];
-    if (reset) {
-      state.graphData = { nodes: new Map(), edges: new Map() };
-      state.ancestorCursor = null;
-      state.ancestorResult = null;
-      state.graphCursor = null;
-      state.moduleFilesCursor = null;
-      state.moduleFilesResult = null;
-      state.graphResult = null;
-      state.graphErrors = new Set();
+    if (reset && !(mode === "structure" && keepStructure)) {
+      invalidateCardFilePreviewCache();
+      resetGraphData();
     }
     const isCurrent = () => sequence === state.graphSequence && projectId === state.projectId
-      && nodeId === state.selectedNodeId
-      && mode === state.graphMode;
+      && nodeId === state.selectedNodeId && mode === state.graphMode;
+    if (mode === "structure") return loadStructure(reset, isCurrent);
 
-    if (mode === "structure") {
-      const requests = [];
-      if (reset || state.ancestorCursor || state.graphErrors.has("ancestors")) requests.push({
-        key: "ancestors",
-        args: {
-          project_id: projectId, start_node_id: nodeId, relations: ["contains"],
-          direction: "incoming", max_depth: 2, node_limit: 50, edge_limit: 100,
-          cursor: reset ? null : state.ancestorCursor, node_types: ["Project", "Module", "Concept"],
-        },
-      });
-      if (reset || state.graphCursor || state.graphErrors.has("descendants")) requests.push({
-        key: "descendants",
-        args: {
-          project_id: projectId, start_node_id: nodeId, relations: ["contains"],
-          direction: "outgoing", max_depth: state.graphDepth, node_limit: 50, edge_limit: 100,
-          cursor: reset ? null : state.graphCursor, node_types: ["Project", "Module", "Concept"],
-        },
-      });
-      if (state.selectedNode?.type === "Module" && (reset || state.moduleFilesCursor || state.graphErrors.has("moduleFiles"))) requests.push({
-        key: "moduleFiles",
-        args: {
-          project_id: projectId, start_node_id: nodeId, relations: ["contains"],
-          direction: "outgoing", max_depth: 1, node_limit: 50, edge_limit: 100,
-          cursor: reset ? null : state.moduleFilesCursor, node_types: ["Module", "File"],
-        },
-      });
-      if (!requests.length) return;
-      const settled = await Promise.allSettled(requests.map(({ args }) => postJson("/api/traverse", args)));
-      if (!isCurrent()) return;
-      let firstError = null;
-      for (let index = 0; index < requests.length; index += 1) {
-        const request = requests[index];
-        const result = settled[index];
-        if (result.status === "rejected") {
-          state.graphErrors.add(request.key);
-          firstError ||= result.reason;
-          continue;
-        }
-        state.graphErrors.delete(request.key);
-        const response = result.value;
-        for (const node of response.nodes || []) state.graphData.nodes.set(node.node_id, node);
-        for (const edge of response.edges || []) state.graphData.edges.set(edge.edge_id, edge);
-        if (request.key === "ancestors") {
-          state.ancestorCursor = response.next_cursor;
-          state.ancestorResult = response;
-        } else if (request.key === "descendants") {
-          state.graphCursor = response.next_cursor;
-          state.graphResult = response;
-        } else {
-          state.moduleFilesCursor = response.next_cursor;
-          state.moduleFilesResult = response;
-        }
-      }
-      renderGraph();
-      if (firstError) throw firstError;
-      return;
-    }
+    const relations = mode === "files" ? ["maps_to"] : selectedGraphRelations();
+    const direction = mode === "relations" ? state.graphDirection : "outgoing";
+    const nodeTypes = mode === "files" ? ["Concept", "File"]
+      : state.selectedNode?.type === "Module" && relations.includes("contains")
+        ? ["Module", "Concept", "File"] : ["Module", "Concept"];
 
     const primaryPending = reset || Boolean(state.graphCursor);
     if (primaryPending) {
@@ -1518,7 +1719,7 @@
       state.graphResult = response;
     }
     if (!primaryPending) return;
-    renderGraph();
+    if (!state.flatMode) renderGraph();
   }
 
   async function loadFlat(reset) {
@@ -1620,8 +1821,14 @@
   }
 
   function renderGraphEmpty(message) {
-    $("graph-nodes").replaceChildren();
-    $("graph-links").replaceChildren();
+    const nodes = $("graph-nodes");
+    const links = $("graph-links");
+    nodes.replaceChildren();
+    links.replaceChildren();
+    for (const host of [nodes, links]) {
+      host.style.removeProperty("width");
+      host.style.removeProperty("height");
+    }
     const empty = el("div", "graph-empty");
     empty.append(el("div", "map-glyph"), el("strong", "", message), el("p", "", "查询结果只覆盖当前节点与关系范围。"));
     $("graph-nodes").append(empty);
@@ -1672,8 +1879,8 @@
     const positions = new Map();
     const spacing = GRAPH_SPACING[state.graphSpacing] || GRAPH_SPACING.roomy;
     const cardStep = GRAPH_CARD_WIDTH + spacing.horizontal;
-    const marginLeft = state.graphMargins.left;
-    const marginRight = state.graphMargins.right;
+    const marginLeft = GRAPH_MARGIN;
+    const marginRight = GRAPH_MARGIN;
     const cardHeights = new Map([...nodeMap.values()].map((node) => [node.node_id, estimateCardHeight(node, roleMap)]));
     if (mode === "files") {
       const selected = nodeMap.get(state.selectedNodeId);
@@ -1790,6 +1997,84 @@
     return { nodeMap, positions, width, height, leftDepth };
   }
 
+  function structureLayout(nodes, edges, viewportWidth, roleMap) {
+    const spacing = GRAPH_SPACING[state.graphSpacing] || GRAPH_SPACING.roomy;
+    const step = GRAPH_CARD_WIDTH + spacing.horizontal;
+    const saved = state.structurePositions;
+    if (!saved.size) {
+      const initial = graphLayout(nodes, edges, "structure", viewportWidth, roleMap);
+      for (const [id, { x, y }] of initial.positions) {
+        saved.set(id, { column: Math.round((x - GRAPH_MARGIN) / step) - initial.leftDepth, y });
+      }
+      return initial;
+    }
+
+    const nodeMap = new Map(nodes.map((node) => [node.node_id, node]));
+    if (!nodeMap.has(state.selectedNodeId)) {
+      nodeMap.set(state.selectedNodeId, { ...state.selectedNode, node_id: state.selectedNodeId });
+    }
+    for (const id of saved.keys()) {
+      if (!nodeMap.has(id)) saved.delete(id);
+    }
+    const columns = new Map();
+    const place = (id, column, preferredY, keepOrder = false) => {
+      const height = estimateCardHeight(nodeMap.get(id), roleMap);
+      const occupied = columns.get(column) || [];
+      let top = Math.max(36, preferredY - height / 2);
+      let index = keepOrder ? occupied.length : 0;
+      if (index) top = Math.max(top, occupied[index - 1].bottom + spacing.vertical);
+      while (index < occupied.length) {
+        const slot = occupied[index];
+        if (top + height + spacing.vertical <= slot.top) break;
+        top = Math.max(top, slot.bottom + spacing.vertical);
+        index += 1;
+      }
+      occupied.splice(index, 0, { top, bottom: top + height });
+      columns.set(column, occupied);
+      saved.set(id, { column, y: top + height / 2 });
+    };
+    for (const [id, { column, y }] of [...saved.entries()].sort((a, b) => a[1].y - b[1].y)) {
+      place(id, column, y, true);
+    }
+
+    const neighbors = new Map();
+    for (const { source_id: source, target_id: target, relation } of edges) {
+      if (relation !== "contains" || !nodeMap.has(source) || !nodeMap.has(target)) continue;
+      if (!neighbors.has(source)) neighbors.set(source, []);
+      if (!neighbors.has(target)) neighbors.set(target, []);
+      neighbors.get(source).push({ id: target, offset: 1 });
+      neighbors.get(target).push({ id: source, offset: -1 });
+    }
+    const next = [...saved.keys()];
+    if (saved.has(state.selectedNodeId)) next.unshift(state.selectedNodeId);
+    for (let index = 0; index < next.length; index += 1) {
+      const currentId = next[index];
+      const { column, y } = saved.get(currentId);
+      for (const { id, offset } of neighbors.get(currentId) || []) {
+        if (saved.has(id)) continue;
+        place(id, column + offset, y);
+        next.push(id);
+      }
+    }
+    const focus = saved.get(state.selectedNodeId) || { column: 0, y: 195 };
+    for (const id of nodeMap.keys()) {
+      if (!saved.has(id)) place(id, focus.column + 1, focus.y);
+    }
+    let leftDepth = 0;
+    let rightDepth = 0;
+    let height = 390;
+    for (const [column, slots] of columns) {
+      leftDepth = Math.max(leftDepth, -column);
+      rightDepth = Math.max(rightDepth, column);
+      height = Math.max(height, slots[slots.length - 1].bottom + 36);
+    }
+    const positions = new Map([...saved].map(([id, { column, y }]) => [
+      id, { x: GRAPH_MARGIN + (leftDepth + column) * step, y },
+    ]));
+    const width = Math.max(viewportWidth, GRAPH_MARGIN * 2 + (leftDepth + rightDepth) * step);
+    return { nodeMap, positions, width, height, leftDepth };
+  }
+
   function updateGraphCardSelection() {
     for (const card of document.querySelectorAll("#graph-nodes .graph-card, #flat-cards .graph-card")) {
       const node = card.graphNode;
@@ -1868,11 +2153,16 @@
       card.removeAttribute("aria-haspopup");
       card.removeAttribute("aria-expanded");
     } else if (node.type === "Concept") {
-      card.setAttribute("data-node-id", node.node_id);
-      card.setAttribute("aria-haspopup", "dialog");
-      card.setAttribute("aria-controls", "graph-file-preview");
-      card.setAttribute("aria-expanded", "false");
-      card.setAttribute("aria-description", "聚焦后显示此概念的 maps_to 文件映射；按向下键进入预览。");
+      const attributes = {
+        "data-node-id": node.node_id,
+        "aria-haspopup": "dialog",
+        "aria-controls": "graph-file-preview",
+        "aria-expanded": String(state.activeCardPreview?.anchor === card),
+        "aria-description": "聚焦后显示此概念的 maps_to 文件映射；按向下键进入预览。",
+      };
+      for (const [attribute, value] of Object.entries(attributes)) {
+        if (card.getAttribute(attribute) !== value) card.setAttribute(attribute, value);
+      }
     } else {
       for (const attribute of ["data-node-id", "aria-haspopup", "aria-controls", "aria-expanded", "aria-description"]) {
         card.removeAttribute(attribute);
@@ -1924,15 +2214,15 @@
     defs.append(marker);
   }
 
-  function renderGraph() {
-    closeCardFilePreview();
+  function renderGraph({ preservePreview = false } = {}) {
+    if (!preservePreview) closeCardFilePreview();
     const nodesHost = $("graph-nodes");
     const svg = $("graph-links");
     const graphStage = $("graph-stage");
     const completeness = $("graph-completeness");
     const more = $("graph-more");
     const mode = state.graphMode;
-    const viewportWidth = Math.max(360, graphStage.clientWidth - 2);
+    const viewportWidth = Math.max(GRAPH_CARD_WIDTH, graphStage.clientWidth);
     const nodes = [...state.graphData.nodes.values()];
     const edges = [...state.graphData.edges.values()];
     const edgeRoleMap = new Map();
@@ -1948,17 +2238,34 @@
       summary: state.selectedNode.summary || "", path: state.selectedNode.path || null,
       state: state.selectedNode.state || null,
     });
-    const layout = graphLayout(nodes, edges, mode, viewportWidth, edgeRoleMap);
+    const continuingStructure = mode === "structure" && state.structurePositions.size > 0;
+    const layout = mode === "structure"
+      ? structureLayout(nodes, edges, viewportWidth, edgeRoleMap)
+      : graphLayout(nodes, edges, mode, viewportWidth, edgeRoleMap);
+    const marginX = Math.ceil(viewportWidth * 0.2);
+    const baseHeight = Math.max(layout.height, graphStage.clientHeight);
+    const marginY = Math.ceil(graphStage.clientHeight * 0.2);
+    const width = Math.ceil(layout.width * 1.4);
+    const height = Math.ceil(baseHeight * 1.4);
+    for (const position of layout.positions.values()) {
+      position.x += marginX;
+      position.y += marginY;
+    }
+    const step = GRAPH_CARD_WIDTH + (GRAPH_SPACING[state.graphSpacing] || GRAPH_SPACING.roomy).horizontal;
+    const origin = { x: marginX + (mode === "structure" ? layout.leftDepth * step : 0), y: marginY };
+    const oldOrigin = state.graphOrigin;
+    const oldScroll = { left: graphStage.scrollLeft, top: graphStage.scrollTop };
+    state.graphOrigin = origin;
     nodesHost.querySelector(".graph-empty")?.remove();
-    if (nodesHost.style.width !== `${layout.width}px`) nodesHost.style.width = `${layout.width}px`;
-    if (nodesHost.style.height !== `${layout.height}px`) nodesHost.style.height = `${layout.height}px`;
+    if (nodesHost.style.width !== `${width}px`) nodesHost.style.width = `${width}px`;
+    if (nodesHost.style.height !== `${height}px`) nodesHost.style.height = `${height}px`;
     if (nodesHost.dataset.cardMode !== state.graphCardMode) nodesHost.dataset.cardMode = state.graphCardMode;
     if (nodesHost.style.getPropertyValue("--graph-card-width") !== `${GRAPH_CARD_WIDTH}px`) {
       nodesHost.style.setProperty("--graph-card-width", `${GRAPH_CARD_WIDTH}px`);
     }
-    if (svg.style.width !== `${layout.width}px`) svg.style.width = `${layout.width}px`;
-    if (svg.style.height !== `${layout.height}px`) svg.style.height = `${layout.height}px`;
-    const viewBox = `0 0 ${layout.width} ${layout.height}`;
+    if (svg.style.width !== `${width}px`) svg.style.width = `${width}px`;
+    if (svg.style.height !== `${height}px`) svg.style.height = `${height}px`;
+    const viewBox = `0 0 ${width} ${height}`;
     if (svg.getAttribute("viewBox") !== viewBox) svg.setAttribute("viewBox", viewBox);
     ensureGraphArrowhead(svg);
 
@@ -2022,6 +2329,7 @@
 
     const existingCards = new Map([...nodesHost.querySelectorAll(".graph-card")]
       .map((card) => [card.dataset.graphNodeId, card]));
+    let focusedCard = null;
     for (const [nodeId, position] of layout.positions.entries()) {
       const node = layout.nodeMap.get(nodeId);
       if (!node) continue;
@@ -2031,24 +2339,29 @@
       else card = createGraphCard(node);
       updateGraphCard(card, node, position, selected, edgeRoleMap);
       if (!card.isConnected) nodesHost.append(card);
+      if (nodeId === state.selectedNodeId) focusedCard = card;
     }
     for (const card of existingCards.values()) card.remove();
 
     const displayedNodes = state.graphData.nodes.size;
     const displayedEdges = state.graphData.edges.size;
-    const traversalResults = [state.ancestorResult, state.graphResult, state.moduleFilesResult].filter(Boolean);
+    const loadedScopes = [...state.structureBranches.values()].flatMap((branch) => structureScopes(branch)
+      .filter(({ key }) => branch.scopes.has(key)).map(({ key }) => [key, branch.scopes.get(key)]));
+    const traversalResults = mode === "structure"
+      ? loadedScopes.map(([, scope]) => scope.result).filter(Boolean)
+      : [state.graphResult].filter(Boolean);
     const truncatedResult = traversalResults.find((item) => item.truncated && item.stop_reason !== "depth_limit");
     const reason = truncatedResult?.stop_reason;
     const truncated = Boolean(truncatedResult);
     const hasMore = traversalResults.some((item) => item.next_cursor);
-    const failedScopes = [...state.graphErrors];
-    const failedLabels = { ancestors: "祖先", descendants: "子孙", moduleFiles: "模块文件" };
+    const failedScopes = [...new Set(loadedScopes.filter(([, scope]) => scope.error).map(([key]) => key))];
+    const failedLabels = { ancestors: "祖先", descendants: "子级", grandchildren: "两层子孙", moduleFiles: "模块文件" };
     const databaseEdgeCount = state.project?.semantic_map?.semantic_edge_count;
     const rangeLabel = mode === "relations"
       ? `${state.graphRelations.map(relationName).join(" + ")} · ${directionName(state.graphDirection)} · 1 hop`
       : mode === "files"
         ? "maps_to · 1 hop"
-        : `contains · 祖先最多 2 层 / 子孙 ${state.graphDepth} 层${state.selectedNode?.type === "Module" ? " · 模块文件 1 hop" : ""}`;
+        : `已展开分支 · 当前节点向下 ${state.graphDepth} 层${state.selectedNode?.type === "Module" ? " · 模块文件 1 hop" : ""}`;
     let message;
     if (failedScopes.length) {
       const limited = truncated ? `；${scopeReason(reason)}` : "";
@@ -2065,9 +2378,15 @@
     completeness.textContent = message;
     $("graph-status").classList.toggle("is-warning", truncated || failedScopes.length > 0);
     more.hidden = !hasMore && failedScopes.length === 0;
-    if (state.graphFocusPending) {
+    if (!state.flatMode && oldOrigin) {
+      graphStage.scrollLeft = oldScroll.left + origin.x - oldOrigin.x;
+      graphStage.scrollTop = oldScroll.top + origin.y - oldOrigin.y;
+    }
+    if (!state.flatMode && state.graphFocusPending) {
       const selectedPosition = layout.positions.get(state.selectedNodeId);
-      if (selectedPosition) {
+      if (focusedCard && continuingStructure) {
+        revealGraphCard(graphStage, focusedCard);
+      } else if (selectedPosition) {
         let anchorX = viewportWidth / 2;
         if (mode === "structure" && layout.leftDepth > 0) {
           const spacing = GRAPH_SPACING[state.graphSpacing] || GRAPH_SPACING.roomy;
@@ -2081,6 +2400,19 @@
       }
       state.graphFocusPending = false;
     }
+    if (preservePreview) positionCardFilePreview();
+  }
+
+  function revealGraphCard(stage, card) {
+    const viewport = stage.getBoundingClientRect();
+    const bounds = card.getBoundingClientRect();
+    const offset = (start, end, viewStart, viewEnd) => {
+      if (start >= viewStart && end <= viewEnd) return 0;
+      if (start < viewStart && end > viewEnd) return 0;
+      return start < viewStart ? start - viewStart - 12 : end - viewEnd + 12;
+    };
+    stage.scrollLeft += offset(bounds.left, bounds.right, viewport.left, viewport.right);
+    stage.scrollTop += offset(bounds.top, bounds.bottom, viewport.top, viewport.bottom);
   }
 
   async function loadContext(evidenceOffset = 0, append = false) {
@@ -2853,6 +3185,7 @@
       await Promise.all([...state.treeCache.keys()].filter((id) => id !== deletedId)
         .map((id) => fetchTreeChildren(id, true)));
     }
+    resetGraphData();
     if (selected) await selectNode(selected);
     if (state.flatMode) {
       await loadFlat(true);
@@ -3152,7 +3485,7 @@
     const button = makeButton(name + (hit.line_number ? ` :${hit.line_number}` : ""), "ai-search-hit-title", async () => {
       if (projectId !== state.projectId) return;
       $("ai-search-dialog").close();
-      setPanelCollapsed("inspector", false);
+      revealPane("inspector");
       if (hit.path && (target !== "graph" || hit.type === "File")) {
         await openSource(hit.path, {});
         if (projectId === state.projectId && state.sourcePath === hit.path && hit.line_number > 1) {
@@ -3254,6 +3587,10 @@
   function bindEvents() {
     ensureCardPreviewHost();
     bindGraphPanning();
+    bindGraphScrollbars();
+    bindRibbon();
+    bindPaneGrip("navigator", 1);
+    bindPaneGrip("inspector", -1);
     $("node-create-open").addEventListener("click", () => openGraphEdit("create_node"));
     $("node-edit-open").addEventListener("click", () => openGraphEdit("patch_node", state.context?.node || state.selectedNode));
     $("node-delete-open").addEventListener("click", () => openGraphEdit("delete_node", state.context?.node || state.selectedNode));
@@ -3292,18 +3629,6 @@
     $("ai-search-close").addEventListener("click", () => $("ai-search-dialog").close());
     $("ai-search-form").addEventListener("submit", (event) => { event.preventDefault(); runAiSearch(); });
     $("ai-search-target").addEventListener("change", updateAiSearchScope);
-    $("navigator-toggle").addEventListener("click", () => {
-      setPanelCollapsed("navigator", !state.navigatorCollapsed);
-      closeCardFilePreview();
-    });
-    $("inspector-toggle").addEventListener("click", () => {
-      setPanelCollapsed("inspector", !state.inspectorCollapsed);
-      closeCardFilePreview();
-    });
-    $("map-toggle").addEventListener("click", () => {
-      setMapToolbarCollapsed(!state.mapToolbarCollapsed);
-      closeCardFilePreview();
-    });
     $("changes-open").addEventListener("click", async () => {
       if (!$("changes-dialog").open) $("changes-dialog").showModal();
       await loadChangesPage(0);
@@ -3336,31 +3661,13 @@
       saveGraphPreferences();
       renderGraph();
     });
-    $("view-hierarchy").addEventListener("click", () => {
-      if (!state.flatMode && state.graphMode === "structure") return;
-      leaveFlatView();
-      state.graphMode = "structure";
-      updateGraphTabs();
-      loadGraph(true).catch((error) => showToast(friendlyError(error), true));
-    });
-    $("view-relations").addEventListener("click", () => {
-      if ((!state.flatMode && state.graphMode === "relations") || $("view-relations").disabled) return;
-      leaveFlatView();
-      state.graphMode = "relations";
-      updateGraphTabs();
-      loadGraph(true).catch((error) => showToast(friendlyError(error), true));
-    });
-    $("view-files").addEventListener("click", () => {
-      if ((!state.flatMode && state.graphMode === "files") || $("view-files").disabled) return;
-      leaveFlatView();
-      state.graphMode = "files";
-      updateGraphTabs();
-      loadGraph(true).catch((error) => showToast(friendlyError(error), true));
+    $("browse-view").addEventListener("change", (event) => {
+      setBrowseView(event.target.value).catch((error) => showToast(friendlyError(error), true));
     });
     $("graph-depth-toggle").addEventListener("click", () => {
       state.graphDepth = state.graphDepth === 1 ? 2 : 1;
       updateGraphTabs();
-      loadGraph(true).catch((error) => showToast(friendlyError(error), true));
+      loadGraph(true, { keepStructure: true }).catch((error) => showToast(friendlyError(error), true));
     });
     for (const id of ["relation-depends", "relation-related", "relation-proposes", "relation-contains"]) {
       $(id).addEventListener("change", (event) => {
@@ -3378,13 +3685,6 @@
       loadGraph(true).catch((error) => showToast(friendlyError(error), true));
     });
     $("graph-more").addEventListener("click", () => loadGraph(false).catch((error) => showToast(friendlyError(error), true)));
-    $("view-flat").addEventListener("click", () => {
-      if (state.flatMode) return;
-      state.flatMode = true;
-      updateGraphTabs();
-      if (!state.flatResult && !state.flatLoading) void loadFlat(true);
-      else renderFlatStream();
-    });
     $("flat-more").addEventListener("click", () => void loadFlat(false));
     $("tree-reload").addEventListener("click", async () => {
       state.treeCache.clear();
@@ -3475,6 +3775,7 @@
       }
       if (event.key === "/" && !event.ctrlKey && !event.metaKey && !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
         event.preventDefault();
+        if (!$("concept-search").disabled) revealPane("navigator");
         $("concept-search").focus();
       }
       if (event.key === "Escape" && state.sourcePath) {
@@ -3488,14 +3789,15 @@
       }
     });
     window.addEventListener("resize", () => {
-      measureGraphMargins();
-      if (state.graphData.nodes.size) renderGraph();
+      fitPanes();
+      refreshGraphSize();
     });
     window.addEventListener("scroll", positionCardFilePreview, true);
   }
 
   loadGraphPreferences();
-  initializePanels();
+  if (window.matchMedia("(max-width: 620px)").matches) state.paneWidths = { navigator: 0, inspector: 0 };
+  fitPanes();
   bindEvents();
   loadProjects();
 })();
