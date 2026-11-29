@@ -56,4 +56,5 @@
 !/verification/
 /verification/*
 !/verification/accept_stage1.py
+!/verification/evaluate_progressive_interface.py
 !/verification/progressive_fixture.py
