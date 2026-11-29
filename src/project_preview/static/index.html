@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="local-ui-token" content="__LOCAL_UI_TOKEN__">
+    <meta name="theme-color" content="#f1f4f2">
+    <title>语义审阅台 · GALHCG</title>
+    <link rel="stylesheet" href="/assets/app.css">
+    <script src="/assets/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="语义审阅台首页">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="brand-copy"><strong>语义审阅台</strong><small>项目知识索引</small></span>
+        </a>
+        <div class="project-switcher">
+          <label for="project-select">当前项目</label>
+          <select id="project-select" disabled aria-label="选择项目">
+            <option>读取项目中…</option>
+          </select>
+        </div>
+        <button class="quiet-button changes-open ai-search-open" id="ai-search-open" type="button" disabled>AI 搜索预览</button>
+        <button class="quiet-button changes-open" id="changes-open" type="button" disabled>文件变化</button>
+        <div class="top-meta" id="project-meta" aria-live="polite">
+          <span class="meta-dot"></span><span id="project-meta-text">连接本地索引</span>
+        </div>
+        <div class="top-mark">LOCAL <span>READ</span></div>
+      </header>
+
+      <main class="workspace">
+        <aside class="panel navigator" id="concept-navigator" aria-label="概念导航">
+          <div class="panel-heading nav-heading">
+            <div>
+              <p class="eyebrow">PROJECT INDEX</p>
+              <h2>概念目录</h2>
+            </div>
+            <button class="panel-toggle" id="navigator-toggle" type="button" aria-label="收起概念导航" aria-expanded="true" aria-controls="concept-navigator" title="收起概念导航">‹</button>
+            <span class="count-badge" id="concept-count">—</span>
+          </div>
+          <div class="search-wrap">
+            <label class="sr-only" for="concept-search">搜索概念或模块</label>
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input id="concept-search" type="search" placeholder="搜索概念、模块…" autocomplete="off" disabled>
+            <kbd>/</kbd>
+          </div>
+          <div class="nav-subline">
+            <span class="section-label" id="tree-scope">项目结构</span>
+            <div class="nav-actions">
+              <button class="text-button" id="node-create-open" type="button" disabled>新增节点</button>
+              <button class="text-button" id="tree-refresh" type="button" disabled>扫描文件</button>
+              <button class="text-button" id="tree-reload" type="button" disabled>重载</button>
+            </div>
+          </div>
+          <nav id="concept-tree" class="tree-scroll" aria-label="项目概念树">
+            <div class="empty-state compact">
+              <span class="empty-glyph">⌁</span>
+              <p>选择项目后<br>从概念结构开始浏览</p>
+            </div>
+          </nav>
+          <div class="nav-footer">
+            <span class="legend-dot structural"></span>
+            <span>contains 结构</span>
+            <span class="nav-footer-note" id="tree-note">按需展开</span>
+          </div>
+        </aside>
+
+        <section class="panel map-panel" id="map-panel" aria-label="局部关系图">
+          <div class="map-toolbar">
+            <div class="map-title-group">
+              <p class="eyebrow">LOCAL GRAPH</p>
+              <h1 id="selected-title">选择一个 Concept</h1>
+              <p class="map-summary" id="selected-summary">沿概念层级定位，再查看局部关系与文件依据。</p>
+            </div>
+            <div class="view-switch" role="tablist" aria-label="关系图视图">
+              <button class="view-tab active" id="view-hierarchy" type="button" role="tab" aria-selected="true" data-view="structure">结构</button>
+              <button class="view-tab" id="view-relations" type="button" role="tab" aria-selected="false" data-view="relations">关系</button>
+              <button class="view-tab" id="view-files" type="button" role="tab" aria-selected="false" data-view="files">文件</button>
+              <button class="view-tab" id="view-flat" type="button" role="tab" aria-selected="false" data-view="flat">平铺</button>
+            </div>
+            <button class="panel-toggle map-toggle" id="map-toggle" type="button" aria-label="收起 Map 顶部设置栏" aria-expanded="true" aria-controls="map-panel" title="收起 Map 顶部设置栏">↑</button>
+          </div>
+          <div class="graph-controls" id="graph-controls" aria-label="图形显示设置">
+            <label for="graph-spacing">节点间距</label>
+            <select id="graph-spacing" aria-label="节点间距">
+              <option value="roomy">宽松</option>
+              <option value="spacious">舒展</option>
+              <option value="wide">大间距</option>
+            </select>
+            <span class="control-divider" aria-hidden="true"></span>
+            <label for="graph-card-mode">卡片文字</label>
+            <select id="graph-card-mode" aria-label="卡片文字显示方式">
+              <option value="wrap">完整换行</option>
+              <option value="fixed">固定尺寸 · 超出省略</option>
+            </select>
+            <button class="text-button graph-depth-toggle" id="graph-depth-toggle" type="button">展开两层</button>
+          </div>
+          <div class="relation-controls" id="relation-controls" aria-label="关系图筛选" hidden>
+            <span class="section-label">关系</span>
+            <label><input id="relation-depends" type="checkbox" checked>依赖</label>
+            <label><input id="relation-related" type="checkbox" checked>相关</label>
+            <label><input id="relation-proposes" type="checkbox" checked>提案指向实现</label>
+            <label><input id="relation-contains" type="checkbox">结构</label>
+            <label class="direction-control" for="graph-direction">有向边方向
+              <select id="graph-direction" aria-label="关系方向">
+                <option value="both">双向</option>
+                <option value="outgoing">当前节点指向</option>
+                <option value="incoming">指向当前节点</option>
+              </select>
+            </label>
+            <span class="relation-help">“相关”关系始终无向；提案指向实现的箭头按来源 → 目标显示</span>
+          </div>
+          <div class="graph-legend" id="graph-legend">
+            <span id="graph-legend-lines"><i class="legend-line contains"></i>结构分解</span>
+            <span class="graph-scope" id="graph-scope">局部 · 最多 2 层</span>
+          </div>
+          <div class="graph-stage" id="graph-stage" aria-live="polite" title="拖动画布空白处，或按住鼠标中键平移">
+            <svg class="graph-links" id="graph-links" aria-hidden="true"></svg>
+            <div class="graph-nodes" id="graph-nodes">
+              <div class="graph-empty">
+                <div class="map-glyph" aria-hidden="true"><span></span><span></span><span></span></div>
+                <strong>从一个概念开始</strong>
+                <p>这里显示当前概念附近的结构与文件映射。</p>
+              </div>
+            </div>
+          </div>
+          <section class="flat-stream" id="flat-stream" aria-label="Program结构卡片流" hidden>
+            <div class="flat-cards" id="flat-cards"></div>
+            <div class="flat-stream-status" role="status">
+              <span id="flat-completeness">尚未载入结构</span>
+              <button class="text-button" id="flat-more" type="button" hidden>继续载入</button>
+            </div>
+          </section>
+          <div class="graph-status" id="graph-status" aria-live="polite">
+            <span id="graph-completeness">尚未载入关系</span>
+            <span class="graph-pan-hint">拖动空白处或按住中键平移</span>
+            <button class="text-button" id="graph-more" type="button" hidden>继续载入</button>
+          </div>
+        </section>
+
+        <aside class="panel inspector" id="node-inspector" aria-label="概念与文件检查器">
+          <button class="panel-toggle inspector-toggle" id="inspector-toggle" type="button" aria-label="收起检查器" aria-expanded="true" aria-controls="node-inspector" title="收起检查器">›</button>
+          <div class="inspector-scroll" id="inspector-scroll">
+            <div class="inspector-empty" id="inspector-empty">
+              <div class="empty-stamp" aria-hidden="true">R</div>
+              <p class="eyebrow">REVIEW PANEL</p>
+              <h2>检查器</h2>
+              <p>选择概念或文件，查看摘要、关联和当前记录信息。</p>
+            </div>
+
+            <div id="project-inspector" hidden>
+              <div class="inspect-head">
+                <div class="inspect-type-row"><span class="type-mark">PROJECT</span><span class="state-pill">当前范围</span></div>
+                <h2 id="project-inspector-name">项目</h2>
+                <code class="project-root" id="project-root">—</code>
+              </div>
+              <section class="inspect-section">
+                <div class="section-heading"><h3>索引范围</h3></div>
+                <dl class="record-grid" id="project-overview-meta"></dl>
+              </section>
+              <section class="inspect-section">
+                <div class="section-heading"><h3>概念图覆盖</h3></div>
+                <p class="node-summary" id="project-coverage-note">这里显示已建立的语义关联范围；文件覆盖不代表理解准确率。</p>
+                <dl class="record-grid" id="project-coverage-meta"></dl>
+                <p class="section-hint relation-count-label">数据库关系按类型计数</p>
+                <div class="relation-counts" id="relation-counts"></div>
+              </section>
+            </div>
+
+            <div id="concept-inspector" hidden>
+              <div class="inspect-head">
+                <div class="inspect-type-row">
+                  <span class="type-mark" id="node-type">CONCEPT</span>
+                  <span class="state-pill" id="node-state">—</span>
+                  <span class="state-pill" id="node-lifecycle">阶段未标注</span>
+                </div>
+                <h2 id="node-name">—</h2>
+                <code class="node-id" id="node-id">—</code>
+                <div class="alias-row" id="node-aliases"></div>
+                <div class="node-actions">
+                  <button class="quiet-button" id="node-edit-open" type="button">编辑节点</button>
+                  <button class="text-button" id="node-delete-open" type="button">删除节点</button>
+                  <button class="text-button" id="edge-create-open" type="button">新增关系</button>
+                </div>
+              </div>
+
+              <section class="inspect-section summary-section">
+                <div class="section-heading"><h3>压缩摘要</h3></div>
+                <p class="node-summary" id="node-summary">—</p>
+              </section>
+
+              <section class="inspect-section">
+                <div class="section-heading"><h3>当前记录信息</h3></div>
+                <dl class="record-grid" id="node-times"></dl>
+              </section>
+
+              <section class="inspect-section" id="association-section">
+                <div class="section-heading"><h3>关联文件</h3><span class="section-count" id="association-count">0</span><button class="text-button" id="maps-to-create-open" type="button">新增关联</button></div>
+                <p class="section-hint">实现、文档或测试的导航关系</p>
+                <div class="file-list" id="association-list"></div>
+              </section>
+
+              <section class="inspect-section evidence-section">
+                <div class="section-heading"><h3>文件级依据</h3><span class="section-count" id="evidence-count">0</span></div>
+                <p class="section-hint">这些文件版本支撑当前摘要；不表示精确代码位置。</p>
+                <div class="evidence-list" id="evidence-list"></div>
+                <div class="evidence-footer" id="evidence-footer"></div>
+                <button class="verify-button" id="verify-button" type="button" disabled>
+                  <span class="verify-symbol" aria-hidden="true">↻</span>
+                  <span>重新核验依据</span>
+                </button>
+                <p class="verify-note" id="verify-note">仅更新该 Concept 的最近核验观察。</p>
+              </section>
+
+              <section class="inspect-section other-relations" id="other-relations-section" hidden>
+                <div class="section-heading"><h3>概念关系</h3><span class="section-count" id="other-relations-count">0</span></div>
+                <div id="other-relations-list"></div>
+              </section>
+            </div>
+
+            <section class="source-inspector" id="source-inspector" hidden>
+              <div class="source-heading">
+                <div class="section-heading"><h3>原文预览</h3><span class="file-kind" id="source-kind">FILE</span></div>
+                <code id="source-path" tabindex="-1" aria-label="当前预览文件路径">—</code>
+              </div>
+              <dl class="source-meta" id="source-meta"></dl>
+              <div class="source-actions">
+                <button class="quiet-button" id="source-head" type="button">文件头</button>
+                <button class="quiet-button" id="source-tail" type="button">文件尾</button>
+                <button class="quiet-button" id="source-open" type="button">系统编辑器</button>
+              </div>
+              <form class="file-search" id="file-search-form">
+                <label class="sr-only" for="file-search-query">在当前文件中搜索</label>
+                <input id="file-search-query" type="search" placeholder="在当前文件中查找…" autocomplete="off">
+                <button type="submit" aria-label="搜索文件">查找</button>
+              </form>
+              <div class="search-hits" id="search-hits" hidden></div>
+              <div class="preview-status" id="preview-status" aria-live="polite"></div>
+              <pre class="source-lines" id="source-lines" tabindex="0"><code>选择依据文件后显示分页源码。</code></pre>
+              <div class="preview-footer">
+                <span id="preview-range">—</span>
+                <button class="text-button" id="preview-next" type="button" hidden>下一页 →</button>
+              </div>
+              <button class="source-close" id="source-close" type="button">关闭文件预览</button>
+            </section>
+          </div>
+          <div class="inspector-rail" aria-hidden="true"><span></span></div>
+        </aside>
+      </main>
+
+      <footer class="app-footer">
+        <span>本地语义地图</span>
+        <span class="footer-divider"></span>
+        <span id="footer-scope">结果仅覆盖当前查询范围</span>
+        <span class="footer-right">GALHCG <b>·</b> LOCAL</span>
+      </footer>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <dialog class="changes-dialog ai-search-dialog" id="ai-search-dialog" aria-labelledby="ai-search-title">
+      <section class="changes-sheet">
+        <header class="changes-header">
+          <div><p class="eyebrow">SEARCH PREVIEW</p><h2 id="ai-search-title">AI 搜索预览</h2></div>
+          <button class="graph-file-preview-close" id="ai-search-close" type="button" aria-label="关闭 AI 搜索预览">×</button>
+        </header>
+        <p class="changes-intro" id="ai-search-project"></p>
+        <form class="ai-search-form" id="ai-search-form">
+          <label for="ai-search-queries">关键词 / 词组<span>每行一个词组，最多 8 项；一次返回全部词组的并集，重复候选合并并标注命中词组。</span></label>
+          <textarea id="ai-search-queries" rows="3" maxlength="4103" placeholder="输入你想让 AI 查找的词组" required aria-describedby="ai-search-hint"></textarea>
+          <div class="ai-search-options">
+            <label for="ai-search-target">搜索范围</label>
+            <select id="ai-search-target"><option value="graph">语义图</option><option value="path">文件路径</option><option value="source">源码正文</option></select>
+            <label for="ai-search-directory">目录</label>
+            <input id="ai-search-directory" type="text" placeholder="整个项目" disabled maxlength="4096">
+            <button class="quiet-button" id="ai-search-run" type="submit">预览搜索结果</button>
+          </div>
+          <p id="ai-search-hint" class="section-hint">名称、别名精确命中优先，再查摘要等字面匹配；多词组为并集去重；采用项目默认节点类型。</p>
+        </form>
+        <p class="changes-status" id="ai-search-status" role="status">输入关键词，查看 AI 调用 graph_search 时能获得的候选内容。</p>
+        <div class="changes-list ai-search-results" id="ai-search-results"></div>
+        <footer class="changes-footer">复用 graph_search 查询逻辑；AI 后续如何改词、展开关系和读取文件取决于具体任务。本次不核验依据。</footer>
+      </section>
+    </dialog>
+    <dialog class="changes-dialog" id="changes-dialog" aria-labelledby="changes-title">
+      <section class="changes-sheet">
+        <header class="changes-header">
+          <div>
+            <p class="eyebrow">FILE CHANGE REVIEW</p>
+            <h2 id="changes-title">文件变化</h2>
+          </div>
+          <button class="graph-file-preview-close" id="changes-close" type="button" aria-label="关闭文件变化清单">×</button>
+        </header>
+        <p class="changes-intro">只检查语义图直接引用的文件。内容令牌确认变化；修改时间只作为线索。</p>
+        <form class="changes-filters" id="changes-form">
+          <label for="changes-directory">项目目录</label>
+          <input id="changes-directory" type="text" placeholder="留空表示整个项目" autocomplete="off">
+          <label class="changes-include"><input id="changes-include-unchanged" type="checkbox">也显示未变化文件</label>
+          <button class="quiet-button" id="changes-run" type="submit">检查文件变化</button>
+        </form>
+        <div class="changes-status" id="changes-status" aria-live="polite">尚未检查文件。</div>
+        <div class="changes-summary" id="changes-summary" hidden></div>
+        <div class="changes-list" id="changes-list"></div>
+        <div class="changes-footer">
+          <span id="changes-page-note">结果只覆盖当前查询范围。</span>
+          <button class="text-button" id="changes-next" type="button" hidden>继续检查 →</button>
+        </div>
+      </section>
+    </dialog>
+    <dialog class="changes-dialog graph-edit-dialog" id="graph-edit-dialog" aria-labelledby="graph-edit-title">
+      <section class="changes-sheet">
+        <header class="changes-header">
+          <div>
+            <p class="eyebrow">SEMANTIC MAP EDIT</p>
+            <h2 id="graph-edit-title">编辑语义图</h2>
+          </div>
+          <button class="graph-file-preview-close" id="graph-edit-close" type="button" aria-label="关闭图编辑">×</button>
+        </header>
+        <p class="changes-intro" id="graph-edit-intro"></p>
+        <form class="graph-edit-form" id="graph-edit-form">
+          <div class="graph-edit-fields" id="graph-edit-fields"></div>
+          <div class="graph-edit-form-actions">
+            <button class="quiet-button" id="graph-edit-plan" type="submit">预览变更</button>
+          </div>
+        </form>
+        <div class="changes-status" id="graph-edit-status" aria-live="polite">先预览计划；未通过完整校验时不能提交。</div>
+        <div class="changes-summary" id="graph-edit-summary" hidden></div>
+        <div class="changes-list graph-edit-plan" id="graph-edit-plan-result"></div>
+        <label class="changes-include graph-edit-confirm" id="graph-edit-confirm-wrap" hidden>
+          <input id="graph-edit-confirm" type="checkbox">
+          我已检查本次差异和影响，确认提交
+        </label>
+        <footer class="changes-footer graph-edit-footer">
+          <span>计划只对当前图修订有效；Evidence 由服务端复验。</span>
+          <button class="quiet-button" id="graph-edit-apply" type="button" disabled>提交计划</button>
+        </footer>
+      </section>
+    </dialog>
+  </body>
+</html>

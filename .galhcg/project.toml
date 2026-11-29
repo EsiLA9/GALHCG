@@ -1,0 +1,33 @@
+schema_version = 1
+project_id = "GALHCG"
+display_name = "GALHCG"
+summary = "本地项目地图、源码导航与语义查询服务。图内摘要用于导航，源码事实需读取实际文件。"
+entrypoints = ["README.md", "docs/quickstart.md", "docs/project-query.md", "tasks/active.md"]
+
+[defaults]
+limit = 20
+case_sensitive = false
+
+[map_scopes.semantic]
+description = "语义节点；不展开关联文件。"
+node_types = ["Concept", "Module"]
+
+[map_scopes.implemented]
+description = "明确标为 implemented 的语义节点，未标注阶段的节点不在此范围。"
+node_types = ["Concept", "Module"]
+lifecycles = ["implemented"]
+
+[source_scopes.current_docs]
+description = "GALHCG 当前文档，排除历史任务。"
+include = ["README.md", "docs/**/*.md", "tasks/**/*.md"]
+exclude = ["tasks/archive/**"]
+
+[source_scopes.implementation]
+directory = "src"
+include = ["src/**/*.py"]
+description = "Python 实现。"
+
+[source_scopes.tests]
+directory = "tests"
+include = ["tests/**/*.py"]
+description = "测试。"
