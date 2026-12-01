@@ -1,0 +1,511 @@
+graph_project {"project_id": "galhcg", "view": "overview"}
+
+# GALHCG
+galhcg @1
+
+GALHCG 保存项目的模块、概念、关系和源码入口。人类通过本地审阅台浏览和维护这份工程图，Agent 通过 MCP 读取同一份知识。两端共用查询和编辑入口，并在需要核实时读取当前项目文件。
+
+## 模块
+
+### Discovery and Source
+
+先用图定位概念，再按需查询磁盘路径、源码或直接邻域。
+
+### Graph Entities and Edits
+
+保存节点、关系和源码映射，通过有版本的批次更新。
+
+### MCP and Browser Consumers
+
+把同一个工具合同接到上游 MCP 和本地浏览器。
+
+### Projects and Storage
+
+显式登记项目根并匹配工作区，提供图事务和项目内文件访问的基础。
+
+### Review and Health
+
+记录已核对的文件基线，并只读观察结构质量和当前文件变化。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Review and Health"]}
+
+# Review and Health
+GALHCG · galhcg @1
+
+记录已核对的文件基线，并只读观察结构质量和当前文件变化。
+
+## 子概念
+
+### File Signature
+
+读取普通文件的身份和元数据，不读取文件字节。
+
+- `src/project_preview/file_state.py` :: `def capture_file_signature`
+
+### Graph Health
+
+区分结构质量、文件基线比较和概念复核标记。文件 unchanged 可以与 reviewed_at 为空同时出现。
+
+- `src/project_preview/codegraph/health.py` :: `def graph_health`
+
+### Live Read Guard
+
+在读取前后比较打开的文件与当前路径上的文件，发现可观察变化时报告错误。
+
+- `src/project_preview/codegraph/source_read.py` :: `def checked_open`
+
+### Review Capture
+
+复核作为独立批次捕获映射文件内容摘要。正式写入前再次校验图修订、映射和文件。
+
+- `src/project_preview/codegraph/review.py` :: `def observe`, `def execute`
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health"]}
+
+# Graph Health
+GALHCG · galhcg @1
+
+归属 · Review and Health
+
+区分结构质量、文件基线比较和概念复核标记。文件 unchanged 可以与 reviewed_at 为空同时出现。
+
+用语
+- 图健康
+
+## 依赖
+
+### Review Capture
+
+文件变动检查复用相同的摘要计算，自己不写基线。
+
+复核作为独立批次捕获映射文件内容摘要。正式写入前再次校验图修订、映射和文件。
+
+- `src/project_preview/codegraph/review.py` :: `def observe`, `def execute`
+
+## 源码
+
+- `src/project_preview/codegraph/health.py` :: `def graph_health` [implementation]
+  从工具入口进入 _changed，核对文件状态和概念时间的来源。
+
+- `tests/test_codegraph_health.py` :: `def test_independent_baselines_and_read_only_health` [test]
+  查看直接验证基线与只读行为的断言。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Review Capture"]}
+
+# Review Capture
+GALHCG · galhcg @1
+
+归属 · Review and Health
+
+复核作为独立批次捕获映射文件内容摘要。正式写入前再次校验图修订、映射和文件。
+
+用语
+- 复核 — 写入已核对文件的内容基线
+
+## 被依赖
+
+### Graph Health
+
+文件变动检查复用相同的摘要计算，自己不写基线。
+
+区分结构质量、文件基线比较和概念复核标记。文件 unchanged 可以与 reviewed_at 为空同时出现。
+
+- `src/project_preview/codegraph/health.py` :: `def graph_health`
+
+## 源码
+
+- `src/project_preview/codegraph/review.py` :: `def observe`, `def execute` [implementation]
+  先读摘要计算，再看独立复核批次怎样提交。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"]}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## Graph Health
+
+区分结构质量、文件基线比较和概念复核标记。文件 unchanged 可以与 reviewed_at 为空同时出现。
+
+用语
+- 图健康
+
+## Review Capture
+
+复核作为独立批次捕获映射文件内容摘要。正式写入前再次校验图修订、映射和文件。
+
+用语
+- 复核 — 写入已核对文件的内容基线
+
+## 焦点之间
+
+- Graph Health → Review Capture — 文件变动检查复用相同的摘要计算，自己不写基线。
+
+## Graph Health / 源码
+
+- `src/project_preview/codegraph/health.py` :: `def graph_health` [implementation]
+  从工具入口进入 _changed，核对文件状态和概念时间的来源。
+
+- `tests/test_codegraph_health.py` :: `def test_independent_baselines_and_read_only_health` [test]
+  查看直接验证基线与只读行为的断言。
+
+## Review Capture / 源码
+
+- `src/project_preview/codegraph/review.py` :: `def observe`, `def execute` [implementation]
+  先读摘要计算，再看独立复核批次怎样提交。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## Graph Health
+
+区分结构质量、文件基线比较和概念复核标记。文件 unchanged 可以与 reviewed_at 为空同时出现。
+
+用语
+- 图健康
+
+未展示 · 焦点 1、关系 1、焦点映射 3
+续读 · graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 1}
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 1}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## Review Capture
+
+复核作为独立批次捕获映射文件内容摘要。正式写入前再次校验图修订、映射和文件。
+
+用语
+- 复核 — 写入已核对文件的内容基线
+
+未展示 · 关系 1、焦点映射 3
+续读 · graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 2}
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 2}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## 焦点之间
+
+- Graph Health → Review Capture — 文件变动检查复用相同的摘要计算，自己不写基线。
+
+未展示 · 焦点映射 3
+续读 · graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 3}
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 3}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## Graph Health / 源码
+
+- `src/project_preview/codegraph/health.py` :: `def graph_health` [implementation]
+  从工具入口进入 _changed，核对文件状态和概念时间的来源。
+
+未展示 · 焦点映射 2
+续读 · graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 4}
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 4}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## Graph Health / 源码
+
+- `tests/test_codegraph_health.py` :: `def test_independent_baselines_and_read_only_health` [test]
+  查看直接验证基线与只读行为的断言。
+
+未展示 · 焦点映射 1
+续读 · graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 5}
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Graph Health", "Review Capture"], "limit": 1, "revision": 1, "offset": 5}
+
+# Graph Health / Review Capture
+GALHCG · galhcg @1
+归属 · Review and Health
+
+## Review Capture / 源码
+
+- `src/project_preview/codegraph/review.py` :: `def observe`, `def execute` [implementation]
+  先读摘要计算，再看独立复核批次怎样提交。
+
+graph_project {"project_id": "galhcg", "view": "overview"}
+
+# GALHCG
+galhcg @2
+
+尚未维护项目介绍。
+
+## 模块
+
+### Discovery and Source
+
+先用图定位概念，再按需查询磁盘路径、源码或直接邻域。
+
+### Graph Entities and Edits
+
+保存节点、关系和源码映射，通过有版本的批次更新。
+
+### MCP and Browser Consumers
+
+把同一个工具合同接到上游 MCP 和本地浏览器。
+
+### Projects and Storage
+
+显式登记项目根并匹配工作区，提供图事务和项目内文件访问的基础。
+
+### Review and Health
+
+记录已核对的文件基线，并只读观察结构质量和当前文件变化。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Authoring"]}
+
+# Authoring
+GALHCG · galhcg @3
+
+组织作者内容。
+
+## 子模块
+
+### Working Copy
+
+组织工作文件、修订与持久化。
+
+## 子概念
+
+### Project Read
+
+读取项目定义。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Working / Field Input (draft)"]}
+
+# Working / Field Input (draft)
+GALHCG · galhcg @3
+
+归属 · Authoring › Working Copy › PackWorkingCopy
+
+保存尚未转换的字段输入。
+
+## 源码
+
+尚未映射源码。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Working Copy", "PackWorkingCopy"]}
+
+# Working Copy / PackWorkingCopy
+GALHCG · galhcg @3
+
+## Working Copy
+
+归属 · Authoring
+
+组织工作文件、修订与持久化。
+
+## PackWorkingCopy
+
+归属 · Authoring › Working Copy
+
+表达工作文件、基线、差量及修订。
+
+用语
+- 工作状态 — 作者文件的修改状态。
+
+## Working Copy / 子概念
+
+### Definition Editing
+
+- Definition Editing — Working Copy — 该子项也共享工作约定。
+- PackWorkingCopy → Definition Editing — 从定义变更取得文件修改。
+- Definition Editing → PackWorkingCopy — 使用工作副本的写入边界。
+- Definition Editing — PackWorkingCopy — 共享工作文件约定。
+
+将定义变更转换为文件修改。
+
+- `src/project_preview/codegraph/protocol.py` :: `class InspectArgs`
+
+- PackWorkingCopy（本次焦点）
+
+## PackWorkingCopy / 子概念
+
+### Working / Field Input (draft)
+
+保存尚未转换的字段输入。
+
+## 相关概念
+
+### Shared Requests
+
+归属 · MCP and Browser Consumers
+
+- PackWorkingCopy → Shared Requests — 复用请求。
+
+对 MCP 和本地 HTTP 的输入执行同一套校验，并调用同一业务入口。
+
+- `docs/tool-reference.md` :: `六工具参考`
+
+## PackWorkingCopy / 源码
+
+- `src/project_preview/codegraph/protocol.py` :: `def invoke` [implementation]
+  观察分发入口。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["PackWorkingCopy", "Definition Editing"]}
+
+# PackWorkingCopy / Definition Editing
+GALHCG · galhcg @3
+归属 · Authoring › Working Copy
+
+## PackWorkingCopy
+
+表达工作文件、基线、差量及修订。
+
+用语
+- 工作状态 — 作者文件的修改状态。
+
+## Definition Editing
+
+将定义变更转换为文件修改。
+
+## 焦点之间
+
+- PackWorkingCopy → Definition Editing — 从定义变更取得文件修改。
+
+- Definition Editing → PackWorkingCopy — 使用工作副本的写入边界。
+
+- Definition Editing — PackWorkingCopy — 共享工作文件约定。
+
+## PackWorkingCopy / 子概念
+
+### Working / Field Input (draft)
+
+保存尚未转换的字段输入。
+
+## 相关概念
+
+### Shared Requests
+
+归属 · MCP and Browser Consumers
+
+- PackWorkingCopy → Shared Requests — 复用请求。
+- Definition Editing → Shared Requests — 使用相同的请求边界。
+
+对 MCP 和本地 HTTP 的输入执行同一套校验，并调用同一业务入口。
+
+- `docs/tool-reference.md` :: `六工具参考`
+
+### Working Copy
+
+归属 · Authoring
+
+- Definition Editing — Working Copy — 该子项也共享工作约定。
+
+组织工作文件、修订与持久化。
+
+## PackWorkingCopy / 源码
+
+- `src/project_preview/codegraph/protocol.py` :: `def invoke` [implementation]
+  观察分发入口。
+
+## Definition Editing / 源码
+
+- `src/project_preview/codegraph/protocol.py` :: `class InspectArgs` [contract, documentation]
+  观察正式参数。
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["PackWorkingCopy", "Shared Requests"]}
+
+# PackWorkingCopy / Shared Requests
+GALHCG · galhcg @3
+
+## PackWorkingCopy
+
+归属 · Authoring › Working Copy
+
+表达工作文件、基线、差量及修订。
+
+用语
+- 工作状态 — 作者文件的修改状态。
+
+## Shared Requests
+
+归属 · MCP and Browser Consumers
+
+对 MCP 和本地 HTTP 的输入执行同一套校验，并调用同一业务入口。
+
+用语
+- 工具合同
+
+## 焦点之间
+
+- PackWorkingCopy → Shared Requests — 复用请求。
+
+## PackWorkingCopy / 子概念
+
+### Working / Field Input (draft)
+
+保存尚未转换的字段输入。
+
+## 相关概念
+
+### Definition Editing
+
+归属 · Working Copy
+
+- PackWorkingCopy → Definition Editing — 从定义变更取得文件修改。
+- Definition Editing → PackWorkingCopy — 使用工作副本的写入边界。
+- Definition Editing — PackWorkingCopy — 共享工作文件约定。
+- Definition Editing → Shared Requests — 使用相同的请求边界。
+
+将定义变更转换为文件修改。
+
+- `src/project_preview/codegraph/protocol.py` :: `class InspectArgs`
+
+### Atomic Editing
+
+归属 · Graph Entities and Edits
+
+- Shared Requests → Atomic Editing — MCP 和本地 HTTP 的改图请求都进入这条事务边界。
+
+按调用顺序原子应用一批改图操作。修订冲突或批次无效时整批回滚，预览不持久化。
+
+- `src/project_preview/codegraph/edit.py` :: `def edit`
+
+### Local HTTP
+
+归属 · MCP and Browser Consumers
+
+- Local HTTP → Shared Requests — 本地 HTTP 将路由和请求体交给公共分发。
+
+服务本地应用资源，并约束浏览器调用的来源和会话。
+
+- `src/project_preview/ui_server.py` :: `def local_handler`
+
+### Stdio Server
+
+归属 · MCP and Browser Consumers
+
+- Stdio Server → Shared Requests — SDK 工具向公共分发转交工具名和参数。
+
+通过标准输入输出发布六个 SDK 工具，交给公共分发处理，并保留结构化错误。
+
+- `src/project_preview/codegraph/server.py` :: `async def run_stdio`
+
+## PackWorkingCopy / 源码
+
+- `src/project_preview/codegraph/protocol.py` :: `def invoke` [implementation]
+  观察分发入口。
+
+## Shared Requests / 源码
+
+- `docs/tool-reference.md` :: `六工具参考` [contract]
+  查看六个工具的公开用法和续页约定。
+
+- `src/project_preview/codegraph/protocol.py` :: `def invoke` [implementation]
+  查看输入校验失败的回执，以及实际业务调用的分派。

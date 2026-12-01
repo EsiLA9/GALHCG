@@ -22,7 +22,7 @@ PROJECT_SUMMARY = ("GALHCG 保存项目的模块、概念、关系和源码入�
                    "Agent 通过 MCP 读取同一份知识。两端共用查询和编辑入口，并在需要核实时读取当前项目文件。")
 
 
-async def verify(command: str, args: list[str], *, show_observation: bool = False):
+async def verify(command: str, args: list[str], *, observation: str = ""):
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     params = StdioServerParameters(command=command, args=args, cwd=str(ROOT), env=env)
     async with Client(params, mode="legacy", raise_exceptions=False) as client:
@@ -43,7 +43,10 @@ async def verify(command: str, args: list[str], *, show_observation: bool = Fals
         assert not preview["committed"] and preview["revision"] == 0 and len(preview["preview"]) == len(changes)
         written, receipt = await call("graph_edit", {"project_id": "galhcg", "revision": 0, "changes": changes})
         assert written["committed"] and written["revision"] == 1
-        if show_observation:
+        if observation == "--observe-reading":
+            await capture_reading(client, command, args, env)
+            return
+        if observation:
             await verify_observation(client)
             return
         root, _ = await call("graph_project", {"project_id": "galhcg"})
@@ -107,13 +110,16 @@ async def verify_observation(client):
         result = await client.call_tool(tool, args)
         assert not result.is_error and result.structured_content is None and len(result.content) == 1, result
         text = result.content[0].text
-        assert "galhcg @ 1" in text and "未展示" not in text, text
+        assert "galhcg @1" in text and "未展示" not in text, text
         if tool == "graph_project":
-            assert PROJECT_SUMMARY in text and text.count("模块 ") == 5, text
+            assert PROJECT_SUMMARY in text and text.count("\n### ") == 5, text
         else:
-            assert text.count('"Shared Requests" → "Atomic Editing" · depends_on') == 1, text
-            for name in args["names"]:
-                assert text.count(f'\n焦点 "{name}"') == 1, text
+            if len(args["names"]) > 1:
+                assert text.count("Shared Requests → Atomic Editing") == 1, text
+                for name in args["names"]:
+                    assert text.count(f"\n## {name}\n") == 1, text
+            else:
+                assert "\n## 依赖\n" in text and "\n### Atomic Editing\n" in text, text
         outputs.append(text)
         print(f"{tool} {json.dumps(args, ensure_ascii=False)}\n\n{text}\n")
     limited = {**calls[-1][1], "limit": 1}
@@ -123,20 +129,91 @@ async def verify_observation(client):
     resume = json.loads(text.split("\n续读 · graph_inspect ", 1)[1])
     assert resume["offset"] == resume["revision"] == 1, resume
     second = await client.call_tool("graph_inspect", resume)
-    assert not second.is_error and '\n焦点 "Atomic Editing"' in second.content[0].text, second
+    assert not second.is_error and "\n## Atomic Editing\n" in second.content[0].text, second
     stale = await client.call_tool("graph_inspect", {**resume, "revision": 0})
     assert stale.is_error and stale.structured_content["error"] == "revision_conflict", stale
     same = await client.call_tool("graph_inspect", calls[-1][1])
     assert not same.is_error and same.content[0].text == outputs[-1], same
 
 
+async def capture_reading(client, command, args, env):
+    project = {"project_id": "galhcg"}
+    inspect = {**project, "view": "observation"}
+
+    async def capture(tool, params):
+        result = await client.call_tool(tool, params)
+        assert not result.is_error and result.structured_content is None and len(result.content) == 1, result
+        text = result.content[0].text
+        print(f"{tool} {json.dumps(params, ensure_ascii=False)}\n\n{text}\n")
+        return text
+
+    await capture("graph_project", {**project, "view": "overview"})
+    for names in (["Review and Health"], ["Graph Health"], ["Review Capture"], ["Graph Health", "Review Capture"]):
+        text = await capture("graph_inspect", {**inspect, "names": names})
+        if names == ["Graph Health"] and "\n## 源码\n" in text:
+            source = next(line for line in text.split("\n## 源码\n", 1)[1].splitlines()
+                          if line.startswith("- ") and " [implementation]" in line)
+            path, symbol = source[2:].split(" [implementation]", 1)[0].split(" :: ")
+            result = await client.call_tool("graph_read", {
+                **project, "path": path.strip(chr(96)), "symbol": symbol.strip(chr(96)), "line_count": 8,
+            })
+            assert result.structured_content["matched_line"] > 0, result
+    params = {**inspect, "names": ["Graph Health", "Review Capture"], "limit": 1}
+    for _ in range(32):
+        text = await capture("graph_inspect", params)
+        _, separator, continuation = text.rpartition("\n续读 · graph_inspect ")
+        if not separator:
+            break
+        params = json.loads(continuation)
+    else:
+        raise AssertionError("Observation pagination did not finish")
+    subprocess.run([command, *args, "project", "update", "--id", "galhcg", "--summary", ""],
+                   env=env, check=True, stdout=subprocess.DEVNULL)
+    await capture("graph_project", {**project, "view": "overview"})
+
+    # Synthetic topology used only to exercise mixed presentation on the disposable graph.
+    changes = [
+        {"op": "create", "type": kind, "name": name, "parent": parent, "summary": summary}
+        for kind, name, parent, summary in (
+            ("Module", "Authoring", None, "组织作者内容。"),
+            ("Module", "Working Copy", "Authoring", "组织工作文件、修订与持久化。"),
+            ("Concept", "Project Read", "Authoring", "读取项目定义。"),
+            ("Concept", "PackWorkingCopy", "Working Copy", "表达工作文件、基线、差量及修订。"),
+            ("Concept", "Definition Editing", "Working Copy", "将定义变更转换为文件修改。"),
+            ("Concept", "Working / Field Input (draft)", "PackWorkingCopy", "保存尚未转换的字段输入。"),
+        )
+    ]
+    path = "src/project_preview/codegraph/protocol.py"
+    changes += [
+        {"op": "update", "name": "PackWorkingCopy", "aliases": [{"text": "工作状态", "note": "作者文件的修改状态。"}]},
+        {"op": "map", "name": "PackWorkingCopy", "path": path, "roles": ["implementation"],
+         "symbols": ["def invoke"], "note": "观察分发入口。"},
+        {"op": "map", "name": "Definition Editing", "path": path, "roles": ["contract", "documentation"],
+         "symbols": ["class InspectArgs"], "note": "观察正式参数。"},
+        *[{"op": "link", "from": source, "to": target, "relation": relation, "note": note}
+          for source, target, relation, note in (
+              ("Working Copy", "Definition Editing", "related_to", "该子项也共享工作约定。"),
+              ("PackWorkingCopy", "Definition Editing", "depends_on", "从定义变更取得文件修改。"),
+              ("Definition Editing", "PackWorkingCopy", "depends_on", "使用工作副本的写入边界。"),
+              ("PackWorkingCopy", "Definition Editing", "related_to", "共享工作文件约定。"),
+              ("PackWorkingCopy", "Shared Requests", "depends_on", "复用请求。"),
+              ("Definition Editing", "Shared Requests", "depends_on", "使用相同的请求边界。"),
+          )],
+    ]
+    seeded = await client.call_tool("graph_edit", {**project, "revision": 2, "changes": changes})
+    assert not seeded.is_error and seeded.structured_content["revision"] == 3, seeded
+    for names in (["Authoring"], ["Working / Field Input (draft)"], ["Working Copy", "PackWorkingCopy"],
+                  ["PackWorkingCopy", "Definition Editing"], ["PackWorkingCopy", "Shared Requests"]):
+        await capture("graph_inspect", {**inspect, "names": names})
+
+
 def main():
     if sys.argv[1:] == ["--browser"]:
         verify_browser()
         return
-    if sys.argv[1:] not in ([], ["--observe"]):
-        raise SystemExit("Usage: codegraph-live.py [--browser | --observe]")
-    show_observation = sys.argv[1:] == ["--observe"]
+    if sys.argv[1:] not in ([], ["--observe"], ["--observe-reading"]):
+        raise SystemExit("Usage: codegraph-live.py [--browser | --observe | --observe-reading]")
+    observation = sys.argv[1] if len(sys.argv) == 2 else ""
 
     with TemporaryDirectory() as directory:
         console = Path(sys.executable).with_name("project-preview-mcp.exe" if os.name == "nt" else "project-preview-mcp")
@@ -144,10 +221,10 @@ def main():
         args = [*base, "--data-dir", directory]
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
         register = ["project", "add", "--id", "galhcg", "--root", str(ROOT), "--name", "GALHCG"]
-        if show_observation:
+        if observation:
             register += ["--summary", PROJECT_SUMMARY]
         subprocess.run([command, *args, *register], env=env, check=True, stdout=subprocess.DEVNULL)
-        asyncio.run(verify(command, args, show_observation=show_observation))
+        asyncio.run(verify(command, args, observation=observation))
 
 
 def verify_browser():
