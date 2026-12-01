@@ -43,7 +43,11 @@ export function graphView({call, select, showFile, report, revision}) {
 
   function appendTree(list, entries) {
     for (const entry of entries) {
-      if (treeRows.has(entry.name)) continue;
+      if (treeRows.has(entry.name)) {
+        const known = treeRows.get(entry.name).parentElement;
+        if (!known.isConnected) list.append(known);
+        continue;
+      }
       const item = element("li");
       const row = element("div", "tree-row");
       const children = element("ul", "tree-list");
@@ -66,6 +70,7 @@ export function graphView({call, select, showFile, report, revision}) {
       choose.append(element("span", "tree-name", entry.name));
       choose.title = entry.summary;
       row.append(toggle, choose);
+      row.treeEntry = entry;
       treeRows.set(entry.name, row);
       item.append(row, children);
       children.hidden = true;
@@ -180,7 +185,7 @@ export function graphView({call, select, showFile, report, revision}) {
     mark(selected);
   }
 
-  function center(card) {
+  function center(card, recenter = true) {
     current = {...card, parent: card.parent ? [{name: card.parent}] : [], offsets: {}};
     for (const group of ["children", "used_by", "depends_on", "related_to", "files"]) {
       if (card[group]) current[group] = [...card[group]];
@@ -189,7 +194,48 @@ export function graphView({call, select, showFile, report, revision}) {
     summary.textContent = card.summary;
     draw();
     updateMore();
-    stage.scrollLeft = Math.max(0, 410 - stage.clientWidth / 2);
+    if (recenter) stage.scrollLeft = Math.max(0, 410 - stage.clientWidth / 2);
+  }
+
+  function listFor(parent) {
+    if (parent === null) return roots;
+    const row = treeRows.get(parent);
+    if (!row) return null;
+    row.querySelector(".tree-toggle").classList.remove("empty");
+    const list = row.nextElementSibling;
+    return list.dataset.loaded ? list : null;
+  }
+
+  function applyTree(changes) {
+    for (const change of changes) {
+      const row = treeRows.get(change.name);
+      if (change.op === "rename" && row) {
+        treeRows.delete(change.name);
+        treeRows.set(change.new_name, row);
+        row.treeEntry.name = change.new_name;
+        row.querySelector(".tree-name").textContent = change.new_name;
+        row.querySelector(".tree-toggle").setAttribute("aria-label", "展开或收起 " + change.new_name);
+      } else if (change.op === "move" && row) {
+        const item = row.parentElement;
+        const target = listFor(change.parent);
+        item.remove();
+        if (target) target.append(item);
+      } else if (change.op === "create") {
+        const target = listFor(change.parent || null);
+        if (target) {
+          target.querySelector(".tree-message")?.remove();
+          appendTree(target, [{name: change.name, summary: change.summary, has_children: false}]);
+        }
+      } else if (change.op === "delete" && row) {
+        const item = row.parentElement;
+        for (const child of item.querySelectorAll(".tree-row")) treeRows.delete(child.treeEntry.name);
+        item.remove();
+      } else if (change.op === "update" && row && "summary" in change) {
+        row.treeEntry.summary = change.summary;
+        row.querySelector(".tree-select").title = change.summary;
+      }
+    }
+    mark(selected);
   }
 
   function updateMore() {
@@ -243,7 +289,17 @@ export function graphView({call, select, showFile, report, revision}) {
     });
   }
   return {
-    mark, center, setRoots,
+    mark, center, setRoots, applyTree,
+    hasVisible(name) { return [...graphCards.values()].some(card => card.dataset.name === name); },
+    clearCenter() {
+      current = null;
+      title.textContent = "项目结构";
+      summary.textContent = "";
+      cards.replaceChildren();
+      edges.replaceChildren();
+      status.replaceChildren();
+      graphCards.clear();
+    },
     reset() {
       current = null;
       selected = null;

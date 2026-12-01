@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const {execFile} = require("node:child_process");
+const {promisify} = require("node:util");
 const {chromium} = require(process.env.CODEGRAPH_PLAYWRIGHT || "playwright-core");
 
 async function verify(page) {
@@ -66,7 +68,118 @@ async function verify(page) {
   await page.getByText("当前项目还没有节点。", {exact: true}).waitFor();
   await page.waitForResponse(response => response.url().endsWith("/api/inspect"), {timeout: 2000}).catch(() => {});
   assert.equal(await view.isHidden(), true);
+  if (process.env.CODEGRAPH_BROWSER_DB) await verifyEdits(page);
   assert.deepEqual(errors, []);
+}
+
+async function mcp(name, args) {
+  const code = [
+    "import asyncio,json,sys,os",
+    "from mcp import Client,StdioServerParameters",
+    "async def main():",
+    "  params=StdioServerParameters(command=sys.executable,args=['-m','project_preview.codegraph.cli','--data-dir',os.environ['CODEGRAPH_BROWSER_DB']],env=dict(os.environ))",
+    "  async with Client(params,mode='legacy',raise_exceptions=False) as client:",
+    "    result=await client.call_tool(sys.argv[1],json.loads(sys.argv[2]))",
+    "    print(json.dumps(result.structured_content,ensure_ascii=True))",
+    "asyncio.run(main())",
+  ].join("\n");
+  const {stdout} = await promisify(execFile)(
+    process.env.CODEGRAPH_BROWSER_PYTHON, ["-c", code, name, JSON.stringify({project_id: "demo", ...args})],
+  );
+  return JSON.parse(stdout);
+}
+
+async function verifyEdits(page) {
+  await page.unroute("**/api/inspect");
+  await page.locator("#project-select").selectOption("demo");
+  const tree = page.locator("#concept-tree");
+  const view = page.locator("#concept-inspector");
+  const dialog = page.getByRole("dialog");
+  const click = (host, name) => host.getByRole("button", {name, exact: true}).click();
+  await click(tree, "展开或收起 Authoring");
+  await click(tree, "展开或收起 Working Copy");
+  await click(tree, "Definition Editing");
+  await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
+  await click(page, "聚焦所选节点");
+  const stable = await tree.getByRole("button", {name: "Working Copy", exact: true}).elementHandle();
+  await click(view, "编辑节点");
+  await dialog.getByLabel("别名语境", {exact: true}).last().fill("浏览器核对的语境");
+  page.once("dialog", prompt => prompt.dismiss());
+  await click(tree, "PackWorkingCopy");
+  await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
+  page.once("dialog", prompt => prompt.dismiss());
+  await page.locator("#project-select").selectOption("other");
+  assert.equal(await page.locator("#project-select").inputValue(), "demo");
+  assert.equal(await dialog.getByLabel("别名语境", {exact: true}).last().inputValue(), "浏览器核对的语境");
+  await click(dialog, "提交");
+  await dialog.waitFor({state: "hidden"});
+  const words = await mcp("graph_search", {query: "保存", match: "names"});
+  assert.equal(words.results.find(row => row.name === "Definition Editing").matched[0].alias_note, "浏览器核对的语境");
+  assert.equal(await stable.evaluate(node => node.isConnected), true);
+  assert.equal(await page.locator("#selected-title").innerText(), "Definition Editing");
+
+  await click(view, "编辑节点");
+  await dialog.getByLabel("摘要").fill("持久保存浏览器草稿");
+  const remote = await mcp("graph_edit", {revision: words.revision, changes: [
+    {op: "update", name: "Content", summary: "MCP updated this module."},
+  ]});
+  assert.equal(remote.committed, true);
+  await click(dialog, "提交");
+  await dialog.getByText("图已变化，请重新查询后提交。", {exact: true}).waitFor();
+  assert.equal(await dialog.getByLabel("摘要").inputValue(), "持久保存浏览器草稿");
+  await click(dialog, "对照当前修订");
+  await click(dialog, "采用当前修订");
+  await dialog.getByLabel("正式名", {exact: true}).fill("Definition Authoring");
+  await dialog.getByLabel("父节点正式名", {exact: true}).fill("Content");
+  await click(dialog, "提交");
+  await dialog.getByText("核对影响后确认提交。", {exact: true}).waitFor();
+  await click(dialog, "确认提交");
+  await view.getByRole("heading", {name: "Definition Authoring", exact: true}).waitFor();
+  assert.equal((await mcp("graph_inspect", {name: "Definition Authoring"})).parent, "Content");
+  await click(view, "编辑节点");
+  await dialog.getByLabel("正式名", {exact: true}).fill("Payment Editor");
+  await click(dialog, "提交");
+  await dialog.getByText(/项目内已有等价/).waitFor();
+  page.once("dialog", prompt => prompt.accept());
+  await click(dialog, "取消");
+
+  await click(view, "添加映射");
+  await dialog.getByLabel("源码路径").fill("../invalid");
+  await dialog.getByLabel(/角色/).fill("documentation");
+  await click(dialog, "提交");
+  await dialog.getByText(/路径不能包含/).waitFor();
+  await dialog.getByLabel("源码路径").fill("README.md");
+  await click(dialog, "提交");
+  await view.getByRole("button", {name: /README.md/}).waitFor();
+  await view.getByRole("button", {name: /README.md/}).locator("xpath=following-sibling::*[1]")
+    .getByRole("button", {name: "解绑源码", exact: true}).click();
+  await click(dialog, "提交");
+  await view.getByRole("button", {name: /README.md/}).waitFor({state: "detached"});
+  await click(view, "添加关系");
+  await dialog.getByLabel("终点正式名").fill("Game Save");
+  await click(dialog, "提交");
+  await view.getByRole("button", {name: /依赖 · Game Save/}).waitFor();
+  await view.getByRole("button", {name: /依赖 · Game Save/}).locator("xpath=following-sibling::*[1]")
+    .getByRole("button", {name: "移除关系", exact: true}).click();
+  await click(dialog, "提交");
+  await view.getByRole("button", {name: /依赖 · Game Save/}).waitFor({state: "detached"});
+
+  await page.locator("#concept-search").fill("保存");
+  await page.locator("#concept-search-form").getByRole("button", {name: "搜索", exact: true}).click();
+  await page.locator("#search-items").getByRole("button", {name: /Game Save/}).click();
+  await view.getByRole("heading", {name: "Game Save", exact: true}).waitFor();
+  await click(view, "删除节点");
+  await click(dialog, "预览影响");
+  await dialog.getByText("核对影响后确认提交。", {exact: true}).waitFor();
+  await click(dialog, "取消");
+  assert.equal((await mcp("graph_inspect", {name: "Game Save"})).ok, true);
+  await click(view, "删除节点");
+  await click(dialog, "预览影响");
+  await click(dialog, "确认提交");
+  await view.waitFor({state: "hidden"});
+  assert.equal((await mcp("graph_inspect", {name: "Game Save"})).error, "name_not_found");
+  assert.equal((await mcp("graph_read", {path: "src/runtime/save.ts"})).ok, true);
+  console.log("Verified browser editing, retained conflict drafts and two-way MCP readback.");
 }
 
 (async () => {

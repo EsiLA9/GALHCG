@@ -36,6 +36,7 @@
 !/src/project_preview/static/codegraph.css
 !/src/project_preview/static/codegraph-workspace.js
 !/src/project_preview/static/graph-view.js
+!/src/project_preview/static/graph-editor.js
 !/src/project_preview/static/source-view.js
 
 !/tests/

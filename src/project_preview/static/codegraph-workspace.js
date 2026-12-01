@@ -1,5 +1,6 @@
 import {button, element, graphView} from "./graph-view.js";
 import {sourceView} from "./source-view.js";
+import {graphEditor} from "./graph-editor.js";
 
 const get = selector => document.querySelector(selector);
 const projectSelect = get("#project-select");
@@ -46,6 +47,10 @@ async function call(route, args = {}) {
 
 const file = sourceView(call, report);
 const graph = graphView({call, select, showFile: file.open, report, revision: () => state.revision});
+const editor = graphEditor({host: get("#workspace-dialogs"), call, revision: () => state.revision, committed: afterCommit});
+const createButton = button("新增节点", () => editor.open("create", state.selected), "ribbon-tool");
+createButton.disabled = true;
+get("#workspace-actions").append(createButton);
 
 async function roots(offset = 0, control = null) {
   if (control) control.disabled = true;
@@ -71,6 +76,10 @@ function clearSearch() {
 }
 
 async function changeProject(projectId) {
+  if (!editor.canLeave()) {
+    projectSelect.value = state.project;
+    return;
+  }
   state.project = projectId;
   state.epoch++;
   state.selection++;
@@ -79,6 +88,7 @@ async function changeProject(projectId) {
   state.revision = null;
   focusButton.disabled = true;
   sourceButton.disabled = !projectId;
+  createButton.disabled = !projectId;
   inspector.replaceChildren();
   inspector.hidden = true;
   get("#inspector-empty").hidden = false;
@@ -169,6 +179,12 @@ function renderInspector(card) {
     }
     head.append(aliases);
   }
+  const editing = element("div", "codegraph-actions");
+  for (const [action, caption] of [
+    ["node", "编辑节点"], ["delete", "删除节点"], ["link", "添加关系"],
+    ...(card.type === "Concept" ? [["map", "添加映射"]] : []),
+  ]) editing.append(button(caption, () => editor.open(action, card), "quiet-button"));
+  head.append(editing);
   const sections = {children: section("直接子节点"), relations: section("直接关系"), files: section("源码入口")};
   const keys = new Set();
   const groupLabels = {outgoing: "依赖", incoming: "被依赖", undirected: "相关"};
@@ -181,10 +197,21 @@ function renderInspector(card) {
       host.append(entry(row.path, [...row.roles, row.note].filter(Boolean).join(" · "), () => file.open(row.path)));
       const symbols = element("div", "codegraph-actions");
       for (const symbol of row.symbols) symbols.append(button(symbol, () => file.open(row.path, symbol)));
-      if (row.symbols.length) host.append(symbols);
+      symbols.append(button("编辑映射", () => editor.open("map", card, row)),
+                     button("解绑源码", () => editor.open("unmap", card, row)));
+      host.append(symbols);
     } else {
       const label = view === "relations" ? groupLabels[row.direction] + " · " + row.name : row.name;
       host.append(entry(label, [row.summary, row.note].filter(Boolean).join("\n"), () => select(row.name)));
+      if (view === "relations") {
+        const from = row.direction === "incoming" ? row.name : card.name;
+        const to = row.direction === "incoming" ? card.name : row.name;
+        const context = {from, to, relation: row.direction === "undirected" ? "related_to" : "depends_on", note: row.note};
+        const controls = element("div", "codegraph-actions");
+        controls.append(button("编辑关系", () => editor.open("link", card, context)),
+                        button("移除关系", () => editor.open("unlink", card, context)));
+        host.append(controls);
+      }
     }
   }
   card.children.forEach(row => add("children", row));
@@ -218,6 +245,7 @@ function renderInspector(card) {
 }
 
 async function select(name) {
+  if (name !== state.selected?.name && !editor.canLeave()) return;
   const serial = ++state.selection;
   try {
     const card = await call("inspect", {name});
@@ -230,6 +258,56 @@ async function select(name) {
   } catch (error) {
     if (serial === state.selection) report(error);
   }
+}
+
+async function afterCommit(result, changes) {
+  const epoch = state.epoch;
+  state.revision = result.revision;
+  get("#project-meta").textContent = "修订 " + result.revision;
+  graph.applyTree(changes);
+  const renamed = name => changes.reduce((current, change) =>
+    change.op === "rename" && change.name === current ? change.new_name : current, name);
+  const previous = state.selected?.name;
+  const selected = renamed(previous);
+  if (previous && (selected !== previous || result.affected.includes(selected))) {
+    try {
+      const card = await call("inspect", {name: selected});
+      if (card && state.selected?.name === previous) {
+        state.selected = card;
+        graph.mark(card.name);
+        renderInspector(card);
+      }
+    } catch (error) {
+      if (error.code !== "name_not_found") throw error;
+      if (state.selected?.name !== previous) return;
+      state.selected = null;
+      inspector.replaceChildren();
+      inspector.hidden = true;
+      get("#inspector-empty").hidden = false;
+      focusButton.disabled = true;
+      graph.mark(null);
+    }
+  }
+  if (epoch !== state.epoch) return;
+  if (state.center && (renamed(state.center) !== state.center || result.affected.some(graph.hasVisible))) {
+    try {
+      const card = await call("inspect", {name: renamed(state.center)});
+      if (card) {
+        state.center = card.name;
+        graph.center(card, false);
+      }
+    } catch (error) {
+      if (error.code !== "name_not_found") throw error;
+      state.center = null;
+      graph.clearCenter();
+    }
+  }
+  if (!searchResults.hidden && searchBox.value.trim()) {
+    const scroll = searchResults.scrollTop;
+    await search();
+    searchResults.scrollTop = scroll;
+  }
+  if (epoch === state.epoch) report(null);
 }
 
 focusButton.addEventListener("click", () => {

@@ -15,3 +15,11 @@
 #search-match { width: auto; }
 #workspace-message { color: var(--rust); }
 #search-status { padding: 4px; }
+.codegraph-dialog { position: fixed; inset: 43px 12px auto auto; z-index: 10; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 58px); margin: 0; padding: 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); overflow: auto; }
+.codegraph-dialog h2 { margin: 0 0 12px; font: 650 18px var(--display); }
+.codegraph-dialog form { display: grid; gap: 8px; }
+.codegraph-field { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
+.codegraph-field :is(input:not([type=checkbox]), select, textarea) { min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: var(--paper); font: inherit; }
+.codegraph-field textarea { min-height: 58px; resize: vertical; }
+.codegraph-editor-row { display: grid; gap: 5px; margin: 5px 0; padding: 8px; border: 1px solid var(--line); border-radius: 4px; }
+.codegraph-preview { margin: 7px 0; padding: 8px; max-height: 220px; overflow: auto; border: 1px solid var(--line); background: var(--mist); white-space: pre-wrap; overflow-wrap: anywhere; font: 10px/1.5 var(--mono); }
