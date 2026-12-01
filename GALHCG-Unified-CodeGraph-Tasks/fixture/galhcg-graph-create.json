@@ -1,0 +1,133 @@
+{
+  "changes": [
+    {"op":"create", "type":"Module", "name":"Projects and Storage", "summary":"显式登记项目根并匹配工作区，提供图事务和项目内文件访问的基础。"},
+    {"op":"create", "type":"Concept", "name":"Project Registry", "parent":"Projects and Storage", "summary":"显式登记项目根。按工作区匹配时返回有权访问的已登记项目，找不到时报告错误。",
+      "aliases": [{"text":"项目登记"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/projects.py","roles":["implementation"],"symbols":["class Projects","def match"],"note":"查看工作区路径如何匹配已登记项目。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"SQLite Store", "parent":"Projects and Storage", "summary":"识别本版 SQLite 四表结构并管理读写事务。",
+      "sources": [
+        {"path":"src/project_preview/codegraph/store.py","roles":["implementation"],"symbols":["class Store","def transaction"],"note":"查看打开库时的格式检查及读写事务入口。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Workspace Safety", "parent":"Projects and Storage", "summary":"规范化显式绝对工作目录，并拒绝路径各层的链接。",
+      "sources": [
+        {"path":"src/project_preview/registration.py","roles":["implementation"],"symbols":["def canonical_workspace_root"],"note":"查看哪些绝对路径成分会导致拒绝。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Safe File Access", "parent":"Projects and Storage", "summary":"把项目相对路径解析为允许访问的普通文件或指定目录，并应用排除规则。",
+      "sources": [
+        {"path":"src/project_preview/codegraph/paths.py","roles":["implementation"],"symbols":["def resolve_path"],"note":"查看普通文件、目录及排除规则何时生效。"}
+      ]
+    },
+    {"op":"create", "type":"Module", "name":"Graph Entities and Edits", "summary":"保存节点、关系和源码映射，通过有版本的批次更新。"},
+    {"op":"create", "type":"Concept", "name":"Node Names", "parent":"Graph Entities and Edits", "summary":"正式名经过 Unicode NFKC、归并空格和大小写折叠后保证项目内唯一。显示名和持久节点身份分开。",
+      "aliases": [{"text":"正式名称"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/nodes.py","roles":["implementation"],"symbols":["def name_key","def rename_node"],"note":"先读名称规格化，再读更名实际更新哪些字段。"},
+        {"path":"tests/test_codegraph_nodes.py","roles":["test"],"symbols":["def test_formal_names_and_shared_alias_contexts"],"note":"查看名称规格化、别名歧义和正式名查找的断言。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Lateral Relations", "parent":"Graph Entities and Edits", "summary":"区分有向依赖、反向使用和无向关联。重命名沿用节点身份，原有关系仍可按新名称查询。",
+      "aliases": [{"text":"横向关系"},{"text":"重命名","note":"追查正式名变更对既有关联的影响"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/relations.py","roles":["implementation"],"symbols":["def link"],"note":"从 link 追踪关系端点如何变成稳定节点 ID。"},
+        {"path":"tests/test_codegraph_links.py","roles":["test"],"symbols":["def test_directions_rename_and_review_invalidation"],"note":"查看更名后从两端读取关系的断言。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Source Mappings", "parent":"Graph Entities and Edits", "summary":"只给概念映射项目相对文件路径，不要求先登记 File 节点。修改映射注记会清除概念的复核时间，已保存的文件基线仍可用于比较。",
+      "aliases": [{"text":"文件映射"},{"text":"源码映射"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/sources.py","roles":["implementation"],"symbols":["def map_source"],"note":"查看新增路径何时校验，以及更新注记怎样影响复核。"},
+        {"path":"tests/test_codegraph_links.py","roles":["test"],"symbols":["def test_shared_sources_baselines_missing_files_and_rollback"],"note":"查看多个概念共享文件和路径校验。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Atomic Editing", "parent":"Graph Entities and Edits", "summary":"按调用顺序原子应用一批改图操作。修订冲突或批次无效时整批回滚，预览不持久化。",
+      "aliases": [{"text":"批次编辑"},{"text":"修订","note":"事务中校验并递增图的持久整数"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/edit.py","roles":["implementation"],"symbols":["def edit"],"note":"查看预览回滚与正式提交的位置。"},
+        {"path":"tests/test_codegraph_edit.py","roles":["test"],"symbols":["def test_validation_atomic_failure_and_receipt_budget"],"note":"查看失败批次后节点数和修订的断言。"}
+      ]
+    },
+    {"op":"create", "type":"Module", "name":"Discovery and Source", "summary":"先用图定位概念，再按需查询磁盘路径、源码或直接邻域。"},
+    {"op":"create", "type":"Concept", "name":"Graph Search", "parent":"Discovery and Source", "summary":"在已保存的图中排序名称、别名、定位词和摘要。共享别名需要依据语境保留多个候选。",
+      "aliases": [{"text":"查找","note":"查找已记录的概念、别名及定位词"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/search.py","roles":["implementation"],"symbols":["def search_graph"],"note":"查看哪些字段进入排序，并检查名称模式的边界。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Concept Cards", "parent":"Discovery and Source", "summary":"在同一图修订读取节点和直接邻域。卡片只显示已记的复核时间，文件状态另行检查。",
+      "aliases": [{"text":"卡片"},{"text":"复核","note":"查看上次登记的概念复核时间"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/inspect.py","roles":["implementation"],"symbols":["def graph_inspect"],"note":"查看卡片返回的复核时间和各列表的截断标记。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Source Reading", "parent":"Discovery and Source", "summary":"按路径读取当前磁盘上的有限行窗，或使用字面定位词查找源码位置。",
+      "sources": [
+        {"path":"src/project_preview/codegraph/source_read.py","roles":["implementation"],"symbols":["def graph_read"],"note":"查看字面定位和按行读取如何选择输出窗口。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"File Search", "parent":"Discovery and Source", "summary":"按稳定顺序在项目磁盘搜索路径或源码，返回可继续的游标。",
+      "aliases": [{"text":"查找","note":"查看当前磁盘路径或实际文本命中"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/source_search.py","roles":["implementation"],"symbols":["def search_files"],"note":"查看磁盘搜索游标如何续接文件或行。"}
+      ]
+    },
+    {"op":"create", "type":"Module", "name":"Review and Health", "summary":"记录已核对的文件基线，并只读观察结构质量和当前文件变化。"},
+    {"op":"create", "type":"Concept", "name":"Graph Health", "parent":"Review and Health", "summary":"区分结构质量、文件基线比较和概念复核标记。文件 unchanged 可以与 reviewed_at 为空同时出现。",
+      "aliases": [{"text":"图健康"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/health.py","roles":["implementation"],"symbols":["def graph_health"],"note":"从工具入口进入 _changed，核对文件状态和概念时间的来源。"},
+        {"path":"tests/test_codegraph_health.py","roles":["test"],"symbols":["def test_independent_baselines_and_read_only_health"],"note":"查看直接验证基线与只读行为的断言。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Review Capture", "parent":"Review and Health", "summary":"复核作为独立批次捕获映射文件内容摘要。正式写入前再次校验图修订、映射和文件。",
+      "aliases": [{"text":"复核","note":"写入已核对文件的内容基线"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/review.py","roles":["implementation"],"symbols":["def observe","def execute"],"note":"先读摘要计算，再看独立复核批次怎样提交。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"File Signature", "parent":"Review and Health", "summary":"读取普通文件的身份和元数据，不读取文件字节。",
+      "sources": [
+        {"path":"src/project_preview/file_state.py","roles":["implementation"],"symbols":["def capture_file_signature"],"note":"查看文件签名包含哪些元数据。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Live Read Guard", "parent":"Review and Health", "summary":"在读取前后比较打开的文件与当前路径上的文件，发现可观察变化时报告错误。",
+      "sources": [
+        {"path":"src/project_preview/codegraph/source_read.py","roles":["implementation"],"symbols":["def checked_open"],"note":"查看打开前后的文件签名检查。"}
+      ]
+    },
+    {"op":"create", "type":"Module", "name":"MCP and Browser Consumers", "summary":"把同一个工具合同接到上游 MCP 和本地浏览器。"},
+    {"op":"create", "type":"Concept", "name":"Stdio Server", "parent":"MCP and Browser Consumers", "summary":"通过标准输入输出发布六个 SDK 工具，交给公共分发处理，并保留结构化错误。",
+      "sources": [
+        {"path":"src/project_preview/codegraph/server.py","roles":["implementation"],"symbols":["async def run_stdio"],"note":"查看工具注册和调用如何接入 SDK。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Shared Requests", "parent":"MCP and Browser Consumers", "summary":"对 MCP 和本地 HTTP 的输入执行同一套校验，并调用同一业务入口。",
+      "aliases": [{"text":"工具合同"}],
+      "sources": [
+        {"path":"src/project_preview/codegraph/protocol.py","roles":["implementation"],"symbols":["def invoke"],"note":"查看输入校验失败的回执，以及实际业务调用的分派。"},
+        {"path":"docs/tool-reference.md","roles":["contract"],"symbols":["六工具参考"],"note":"查看六个工具的公开用法和续页约定。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Review Workspace", "parent":"MCP and Browser Consumers", "summary":"根据显式项目 ID 发送请求，丢弃旧项目的迟到响应，并把图修订交给编辑界面。",
+      "aliases": [{"text":"审阅台"},{"text":"修订","note":"浏览器向用户显示并绑定编辑草稿的当前图版本"}],
+      "sources": [
+        {"path":"src/project_preview/static/codegraph-workspace.js","roles":["implementation"],"symbols":["async function call","async function afterCommit"],"note":"先看项目请求如何绑定，再看提交完成如何刷新修订。"}
+      ]
+    },
+    {"op":"create", "type":"Concept", "name":"Local HTTP", "parent":"MCP and Browser Consumers", "summary":"服务本地应用资源，并约束浏览器调用的来源和会话。",
+      "sources": [
+        {"path":"src/project_preview/ui_server.py","roles":["implementation"],"symbols":["def local_handler"],"note":"查看本地静态资源和请求来源的校验。"}
+      ]
+    },
+    {"op":"link", "from":"Shared Requests", "relation":"depends_on", "to":"Atomic Editing", "note":"MCP 和本地 HTTP 的改图请求都进入这条事务边界。"},
+    {"op":"link", "from":"Local HTTP", "relation":"depends_on", "to":"Shared Requests", "note":"本地 HTTP 将路由和请求体交给公共分发。"},
+    {"op":"link", "from":"Stdio Server", "relation":"depends_on", "to":"Shared Requests", "note":"SDK 工具向公共分发转交工具名和参数。"},
+    {"op":"link", "from":"Source Mappings", "relation":"depends_on", "to":"Safe File Access", "note":"新增映射调用项目文件边界解析选定路径。"},
+    {"op":"link", "from":"Graph Health", "relation":"depends_on", "to":"Review Capture", "note":"文件变动检查复用相同的摘要计算，自己不写基线。"},
+    {"op":"link", "from":"Lateral Relations", "relation":"depends_on", "to":"Node Names", "note":"关系先解析两端正式名，再用持久节点身份保存端点。"}
+  ]
+}
