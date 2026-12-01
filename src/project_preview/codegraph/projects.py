@@ -67,7 +67,9 @@ class Projects:
             rows = connection.execute("SELECT * FROM projects ORDER BY project_id")
             return [_project(row) for row in rows if self._allowed(Path(row["root"]))]
 
-    def get(self, project_id: str) -> dict:
+    def get(self, project_id: str, *, connection: Connection | None = None) -> dict:
+        if connection is not None:
+            return _project(self._row(connection, project_id))
         with self.store.transaction() as connection:
             return _project(self._row(connection, project_id))
 

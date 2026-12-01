@@ -1,6 +1,6 @@
 # U03 · 横向关系与代码入口映射
 
-状态：待施工｜前置：U02｜共同合同：`../spec/01-data-contract.md` §4–6、`02-lifecycle.md` §3–4
+状态：已完成｜前置：U02｜共同合同：`../spec/01-data-contract.md` §4–6、`02-lifecycle.md` §3–4
 
 ## 1. 目的与场景
 
@@ -53,4 +53,6 @@ sources(project_id, node_id, path, roles_json, symbols_json, note, review_digest
 
 ## 6. 施工记录
 
-待填写。
+2026-12-01 从 `fb5a3bd` 开工。横向关系和映射均使用调用方事务。读取返回正式名称、方向和路径，不输出内部键或私有摘要。新映射走与登记数据同一连接的安全文件解析。已有路径缺失时仍可更新注记和解绑，保留其他映射及其复核基线。
+
+`python -m unittest discover -s tests -p 'test_codegraph_*.py'` 共 11 项通过。固定 DemoGame 样本验证 Payment Editor 的出入向依赖、无向边反序更新与解绑、改名重启读回、同路径多概念与旧路径删除后的事务回滚。

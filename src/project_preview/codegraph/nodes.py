@@ -23,7 +23,7 @@ def _name(text: str) -> tuple[str, str]:
     return display, key
 
 
-def _text(value: str, label: str, limit: int, *, required: bool = False) -> str:
+def validate_text(value: str, label: str, limit: int, *, required: bool = False) -> str:
     if (
         not isinstance(value, str)
         or len(value) > limit
@@ -48,7 +48,7 @@ def _aliases(value: list[dict], own_key: str) -> str:
         if key in keys:
             raise CodeGraphError("invalid_input", "同一节点的别名重复。")
         keys.add(key)
-        note = _text(alias.get("note", ""), "别名语境", 160)
+        note = validate_text(alias.get("note", ""), "别名语境", 160)
         aliases.append({"text": display, "note": note} if note else {"text": display})
     return json.dumps(aliases, ensure_ascii=False)
 
@@ -99,7 +99,7 @@ def create_node(
     if node_type not in ("Module", "Concept"):
         raise CodeGraphError("invalid_input", "节点类型必须是 Module 或 Concept。")
     display, key = _name(name)
-    summary = _text(summary, "摘要", 500, required=True)
+    summary = validate_text(summary, "摘要", 500, required=True)
     aliases_json = _aliases([] if aliases is None else aliases, key)
     parent_id = _parent_id(connection, project_id, node_type, parent)
     cursor = _write_name(
@@ -120,7 +120,7 @@ def update_node(
     aliases: list[dict] | None = None,
 ) -> bool:
     node = lookup_name(connection, project_id, name)
-    new_summary = node["summary"] if summary is None else _text(summary, "摘要", 500, required=True)
+    new_summary = node["summary"] if summary is None else validate_text(summary, "摘要", 500, required=True)
     new_aliases = node["aliases_json"] if aliases is None else _aliases(aliases, node["name_key"])
     if new_summary == node["summary"] and json.loads(new_aliases) == json.loads(node["aliases_json"]):
         return False
@@ -251,4 +251,11 @@ def delete_project_nodes(connection: sqlite3.Connection, project_id: str) -> Non
     connection.executemany(
         "DELETE FROM nodes WHERE project_id = ? AND node_id = ?",
         ((project_id, node["node_id"]) for node in rows),
+    )
+
+
+def clear_reviews(connection: sqlite3.Connection, project_id: str, *node_ids: int) -> None:
+    connection.executemany(
+        "UPDATE nodes SET reviewed_at = NULL WHERE project_id = ? AND node_id = ? AND reviewed_at IS NOT NULL",
+        ((project_id, node_id) for node_id in node_ids),
     )

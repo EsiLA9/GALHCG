@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import stat
 from pathlib import Path
+from sqlite3 import Connection
 
 from ..filesystem import ProjectFiles, ProjectSetupError, ToolFailure
 from ..registration import RegistrationError, canonical_workspace_root
@@ -28,12 +29,16 @@ def _path_error(code: str, message: str) -> CodeGraphError:
     return CodeGraphError(_PATH_ERRORS.get(code, "path_unreadable"), message)
 
 
-def stored_file_path(path: str) -> str:
-    """Validate the canonical spelling of a stored mapping, even after file removal."""
+def normalize_file_path(path: str) -> str:
     try:
-        relative = ProjectFiles._normalise_relative(path, allow_root=False)
+        return ProjectFiles._normalise_relative(path, allow_root=False)
     except ToolFailure as exc:
         raise _path_error(exc.code, exc.message) from exc
+
+
+def stored_file_path(path: str) -> str:
+    """Validate the canonical spelling of a stored mapping, even after file removal."""
+    relative = normalize_file_path(path)
     if relative != path:
         raise CodeGraphError("path_outside", "已存映射路径必须使用规范相对路径。")
     return relative
@@ -43,8 +48,8 @@ class ProjectPaths:
     def __init__(self, projects: Projects) -> None:
         self.projects = projects
 
-    def _files(self, project_id: str) -> ProjectFiles:
-        project = self.projects.get(project_id)
+    def _files(self, project_id: str, connection: Connection | None = None) -> ProjectFiles:
+        project = self.projects.get(project_id, connection=connection)
         root = Path(project["root"])
         try:
             if canonical_workspace_root(root) != root:
@@ -53,8 +58,10 @@ class ProjectPaths:
         except (RegistrationError, ProjectSetupError) as exc:
             raise CodeGraphError("root_unavailable", str(exc)) from exc
 
-    def resolve(self, project_id: str, path: str, *, directory: bool = False) -> tuple[str, Path]:
-        files = self._files(project_id)
+    def resolve(
+        self, project_id: str, path: str, *, directory: bool = False, connection: Connection | None = None
+    ) -> tuple[str, Path]:
+        files = self._files(project_id, connection)
         try:
             relative, absolute = files._path_for(path, allow_root=directory)
             mode = absolute.lstat().st_mode
