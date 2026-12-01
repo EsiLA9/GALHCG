@@ -18,7 +18,7 @@
 | [U01](tasks/U01-project-store-files.task.md) | 项目登记、新库、安全文件层 | 无 | 已完成 |
 | [U02](tasks/U02-nodes-aliases.task.md) | 唯一名称、模块树、语境别名 | U01 | 已完成 |
 | [U03](tasks/U03-relations-sources.task.md) | 横向边、文件/符号映射 | U02 | 已完成 |
-| [U04](tasks/U04-edit-transaction.task.md) | 单一原子改图、复核失效、可选预览 | U03 | 待领 |
+| [U04](tasks/U04-edit-transaction.task.md) | 单一原子改图、复核失效、可选预览 | U03 | 已完成 |
 | [U05](tasks/U05-search-language.task.md) | 统一工程与语言检索 | U03 | 待领 |
 | [U06](tasks/U06-inspect-neighborhood.task.md) | 项目根、概念卡、直接邻域 | U03 | 待领 |
 | [U07](tasks/U07-source-read.task.md) | 路径、源码、符号与批读 | U01 | 待领 |

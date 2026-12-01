@@ -1,6 +1,6 @@
 # U04 · 单一原子改图、可选预览与冲突
 
-状态：待施工｜前置：U03｜共同合同：`../spec/03-mcp-contract.md` §6、`02-lifecycle.md` §7
+状态：已完成｜前置：U03｜共同合同：`../spec/03-mcp-contract.md` §6、`02-lifecycle.md` §7
 
 ## 1. 目标
 
@@ -48,4 +48,6 @@ U04 不负责 MCP schema 注册、UI 编辑器设计、旧协议适配、代码�
 
 ## 5. 施工记录
 
-待填写。
+2026-12-01 从 `58d7f77` 开工。唯一业务入口为 `codegraph.edit.edit(projects, project_id, changes, revision=..., preview=...)`，在同一 SQLite 写事务执行。正式提交前核对修订及完整回执预算。预览通过同路径和保存点执行后回滚。显式复核的执行分支由 U08 接入。
+
+`python -m unittest discover -s tests -p 'test_codegraph_*.py' -v` 共 16 项通过。用跟踪的 `fixture/graph-create.json` 实测预览后仍为空，提交后重启可读到 4 个顶层 Module、11 个节点、5 条横向边和 11 条映射。两实例同修订只提交一次。失败回滚、数据库忙、无变化、先改再改回、删除边影响、必要回执超限和缺失路径解绑均已覆盖。

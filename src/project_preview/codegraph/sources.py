@@ -85,6 +85,13 @@ def _source(row: Row) -> dict:
     }
 
 
+def get_source(connection: Connection, project_id: str, node_id: int, path: str) -> dict | None:
+    path = stored_file_path(path)
+    row = _get(connection, project_id, node_id, path)
+    return {"path": path, "roles": json.loads(row["roles_json"]),
+            "symbols": json.loads(row["symbols_json"]), "note": row["note"]} if row is not None else None
+
+
 def list_sources(connection: Connection, project_id: str, name: str, *,
                  limit: int = -1, offset: int = 0) -> list[dict]:
     node_id = lookup_name(connection, project_id, name)["node_id"]

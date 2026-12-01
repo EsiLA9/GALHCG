@@ -41,6 +41,14 @@ def link(connection: Connection, project_id: str, source: str, relation: str, ta
     return True
 
 
+def relation_note(connection: Connection, project_id: str, source: str, relation: str, target: str) -> str | None:
+    row = connection.execute(
+        "SELECT note FROM relations WHERE project_id = ? AND source_id = ? AND relation = ? AND target_id = ?",
+        _key(connection, project_id, source, relation, target),
+    ).fetchone()
+    return row["note"] if row is not None else None
+
+
 def unlink(connection: Connection, project_id: str, source: str, relation: str, target: str) -> None:
     key = _key(connection, project_id, source, relation, target)
     deleted = connection.execute(
