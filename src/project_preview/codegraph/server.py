@@ -23,6 +23,8 @@ async def run_stdio(projects: Projects) -> None:
 
     async def call_tool(_context, params):
         result = await asyncio.to_thread(invoke, projects, params.name, params.arguments or {})
+        if result["ok"] and "text" in result:
+            return CallToolResult(content=[TextContent(text=result["text"])])
         return CallToolResult(
             content=[TextContent(text=json.dumps(result, ensure_ascii=False))],
             structured_content=result, is_error=not result["ok"],

@@ -1,0 +1,98 @@
+graph_project {"project_id": "galhcg", "view": "overview"}
+
+环顾 "GALHCG" · galhcg @ 1
+整体 · "GALHCG 保存项目的模块、概念、关系和源码入口。人类通过本地审阅台浏览和维护这份工程图，Agent 通过 MCP 读取同一份知识。两端共用查询和编辑入口，并在需要核实时读取当前项目文件。"
+
+模块 "Discovery and Source" · "先用图定位概念，再按需查询磁盘路径、源码或直接邻域。"
+
+模块 "Graph Entities and Edits" · "保存节点、关系和源码映射，通过有版本的批次更新。"
+
+模块 "MCP and Browser Consumers" · "把同一个工具合同接到上游 MCP 和本地浏览器。"
+
+模块 "Projects and Storage" · "显式登记项目根并匹配工作区，提供图事务和项目内文件访问的基础。"
+
+模块 "Review and Health" · "记录已核对的文件基线，并只读观察结构质量和当前文件变化。"
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Shared Requests"]}
+
+观察 "GALHCG" · galhcg @ 1
+本次焦点 · "Shared Requests"
+
+焦点 "Shared Requests" · Concept · 属于 "MCP and Browser Consumers"
+职责 · "对 MCP 和本地 HTTP 的输入执行同一套校验，并调用同一业务入口。"
+别名 · "工具合同"
+
+"Shared Requests" → "Atomic Editing" · depends_on
+关系理由 · "MCP 和本地 HTTP 的改图请求都进入这条事务边界。"
+
+"Local HTTP" → "Shared Requests" · depends_on
+关系理由 · "本地 HTTP 将路由和请求体交给公共分发。"
+
+"Stdio Server" → "Shared Requests" · depends_on
+关系理由 · "SDK 工具向公共分发转交工具名和参数。"
+
+入口 "Shared Requests" · "docs/tool-reference.md" · contract · "六工具参考"
+阅读理由 · "查看六个工具的公开用法和续页约定。"
+
+入口 "Shared Requests" · "src/project_preview/codegraph/protocol.py" · implementation · "def invoke"
+阅读理由 · "查看输入校验失败的回执，以及实际业务调用的分派。"
+
+邻居 "Atomic Editing" · Concept · 属于 "Graph Entities and Edits"
+职责 · "按调用顺序原子应用一批改图操作。修订冲突或批次无效时整批回滚，预览不持久化。"
+入口 "Atomic Editing" · "src/project_preview/codegraph/edit.py" · implementation · "def edit"
+阅读理由 · "查看预览回滚与正式提交的位置。"
+
+邻居 "Local HTTP" · Concept · 属于 "MCP and Browser Consumers"
+职责 · "服务本地应用资源，并约束浏览器调用的来源和会话。"
+入口 "Local HTTP" · "src/project_preview/ui_server.py" · implementation · "def local_handler"
+阅读理由 · "查看本地静态资源和请求来源的校验。"
+
+邻居 "Stdio Server" · Concept · 属于 "MCP and Browser Consumers"
+职责 · "通过标准输入输出发布六个 SDK 工具，交给公共分发处理，并保留结构化错误。"
+入口 "Stdio Server" · "src/project_preview/codegraph/server.py" · implementation · "async def run_stdio"
+阅读理由 · "查看工具注册和调用如何接入 SDK。"
+
+graph_inspect {"project_id": "galhcg", "view": "observation", "names": ["Shared Requests", "Atomic Editing"]}
+
+观察 "GALHCG" · galhcg @ 1
+本次焦点 · "Shared Requests"、"Atomic Editing"
+
+焦点 "Shared Requests" · Concept · 属于 "MCP and Browser Consumers"
+职责 · "对 MCP 和本地 HTTP 的输入执行同一套校验，并调用同一业务入口。"
+别名 · "工具合同"
+
+焦点 "Atomic Editing" · Concept · 属于 "Graph Entities and Edits"
+职责 · "按调用顺序原子应用一批改图操作。修订冲突或批次无效时整批回滚，预览不持久化。"
+别名 · "批次编辑"
+别名 · "修订" · "事务中校验并递增图的持久整数"
+
+"Shared Requests" → "Atomic Editing" · depends_on
+关系理由 · "MCP 和本地 HTTP 的改图请求都进入这条事务边界。"
+
+"Local HTTP" → "Shared Requests" · depends_on
+关系理由 · "本地 HTTP 将路由和请求体交给公共分发。"
+
+"Stdio Server" → "Shared Requests" · depends_on
+关系理由 · "SDK 工具向公共分发转交工具名和参数。"
+
+入口 "Shared Requests" · "docs/tool-reference.md" · contract · "六工具参考"
+阅读理由 · "查看六个工具的公开用法和续页约定。"
+
+入口 "Shared Requests" · "src/project_preview/codegraph/protocol.py" · implementation · "def invoke"
+阅读理由 · "查看输入校验失败的回执，以及实际业务调用的分派。"
+
+入口 "Atomic Editing" · "src/project_preview/codegraph/edit.py" · implementation · "def edit"
+阅读理由 · "查看预览回滚与正式提交的位置。"
+
+入口 "Atomic Editing" · "tests/test_codegraph_edit.py" · test · "def test_validation_atomic_failure_and_receipt_budget"
+阅读理由 · "查看失败批次后节点数和修订的断言。"
+
+邻居 "Local HTTP" · Concept · 属于 "MCP and Browser Consumers"
+职责 · "服务本地应用资源，并约束浏览器调用的来源和会话。"
+入口 "Local HTTP" · "src/project_preview/ui_server.py" · implementation · "def local_handler"
+阅读理由 · "查看本地静态资源和请求来源的校验。"
+
+邻居 "Stdio Server" · Concept · 属于 "MCP and Browser Consumers"
+职责 · "通过标准输入输出发布六个 SDK 工具，交给公共分发处理，并保留结构化错误。"
+入口 "Stdio Server" · "src/project_preview/codegraph/server.py" · implementation · "async def run_stdio"
+阅读理由 · "查看工具注册和调用如何接入 SDK。"

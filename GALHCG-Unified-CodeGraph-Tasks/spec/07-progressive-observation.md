@@ -46,3 +46,9 @@
 原型复用现有四表、工作区登记与权限、统一图业务入口、编辑和复核机制。项目摘要来自维护内容，调查状态不进入图数据库。
 
 正式入口优先扩展现有六工具。具体参数与 MCP 输出形态由原型及目标客户端实测决定。
+
+## V01 原型入口
+
+项目环顾用 `graph_project(view="overview")`，沿用绝对工作区路径或已识别的项目 ID。单中心或多中心用 `graph_inspect(view="observation", names=[...])`，接受一至八个正式名称。两个视图的续读均使用响应末尾的项目 ID、图修订和偏移。每页以完整片段组成，观察具有同一图修订。新视图在 MCP 发送一份连续文本。默认卡片与模块列表沿用原输出。
+
+从项目根运行 `python verification/codegraph-live.py --observe` 可重建隔离样本并走真实 stdio，参见[实际返回样例](../fixture/galhcg-observation-v01.txt)。样例的人工项目说明仅在隔离库登记。

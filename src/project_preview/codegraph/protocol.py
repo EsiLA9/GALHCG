@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .edit import edit
 from .health import graph_health
 from .inspect import graph_inspect, graph_project
+from .observation import MAX_FOCUS, observe
 from .projects import Projects
 from .search import search_graph
 from .source_read import graph_read
@@ -130,6 +131,7 @@ class ProjectArgs(Closed):
     limit: Limit = 12
     offset: Offset = 0
     revision: Offset = None
+    view: Literal["modules", "overview"] = "modules"
 
 
 class PathPosition(Closed):
@@ -161,8 +163,9 @@ class SearchArgs(Closed):
 
 class InspectArgs(Closed):
     project_id: ProjectId
-    name: Name
-    view: Literal["card", "children", "relations", "files"] = "card"
+    name: Name = None
+    names: Annotated[list[Name], Field(min_length=1, max_length=MAX_FOCUS)] = None
+    view: Literal["card", "children", "relations", "files", "observation"] = "card"
     limit: Limit = None
     offset: Offset = 0
     revision: Offset = None
@@ -205,10 +208,21 @@ class HealthArgs(Closed):
     revision: Offset = None
 
 
+def _inspect(projects: Projects, *, project_id: str, name=None, names=None, view="card",
+             limit=None, offset=0, revision=None) -> dict:
+    if view == "observation":
+        if name is None and names is not None:
+            return observe(projects, project_id, names, limit=32 if limit is None else limit,
+                           offset=offset, revision=revision)
+    elif name is not None and names is None:
+        return graph_inspect(projects, project_id, name, view=view, limit=limit, offset=offset, revision=revision)
+    return {"ok": False, "error": "invalid_input", "message": "观察视图使用 names，其他视图使用 name。"}
+
+
 TOOLS = {
-    "graph_project": (ProjectArgs, "Identify a project and list its top-level modules.", graph_project),
+    "graph_project": (ProjectArgs, "Identify a project or read its overview.", graph_project),
     "graph_search": (SearchArgs, "Find graph candidates or explicitly search current file paths or source.", None),
-    "graph_inspect": (InspectArgs, "Open a node by formal name and view its direct neighborhood.", graph_inspect),
+    "graph_inspect": (InspectArgs, "Open a node or read a merged observation of formal names.", _inspect),
     "graph_read": (ReadArgs, "Read current files, locate a literal symbol, list a directory or read a batch.", graph_read),
     "graph_edit": (EditArgs, "Apply one graph batch at the current revision or preview its effects.", edit),
     "graph_health": (HealthArgs, "Read graph counts, quality hints or current mapped-file changes.", graph_health),

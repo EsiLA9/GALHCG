@@ -5,7 +5,7 @@ from pathlib import Path
 from sqlite3 import Connection
 
 from ..registration import RegistrationError, canonical_workspace_root
-from . import nodes, relations, sources
+from . import nodes, observation, relations, sources
 from .projects import Projects
 from .query import MAX_OUTPUT_BYTES, json_size, page, validate_window
 from .store import CodeGraphError
@@ -27,10 +27,13 @@ def _conflict(revision: int) -> dict:
 def graph_project(
     projects: Projects, *, workspace_path: str | Path | None = None, project_id: str | None = None,
     limit: int = 12, offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES,
+    view: str = "modules",
 ) -> dict:
     try:
         if (workspace_path is None) == (project_id is None):
             raise CodeGraphError("invalid_input", "请在 workspace_path 和 project_id 中选择一项。")
+        if view not in ("modules", "overview") or (view == "overview" and offset and revision is None):
+            raise CodeGraphError("invalid_input", "环顾续读需提供图修订。")
         validate_window(limit, offset, revision)
         with projects.store.transaction() as connection:
             project = (
@@ -39,13 +42,19 @@ def graph_project(
             )
             if revision is not None and revision != project["revision"]:
                 return _conflict(project["revision"])
-            rows = nodes.list_children(
-                connection, project["project_id"], None, limit=limit + 1, offset=min(offset, _SQLITE_MAX)
-            )
+            if view == "overview":
+                rows = nodes.list_children(connection, project["project_id"], None)
+            else:
+                rows = nodes.list_children(
+                    connection, project["project_id"], None, limit=limit + 1, offset=min(offset, _SQLITE_MAX)
+                )
         try:
             root_available = workspace_path is not None or canonical_workspace_root(project["root"]) == Path(project["root"])
         except RegistrationError:
             root_available = False
+        if view == "overview":
+            return observation.overview(project, rows, limit=limit, offset=offset,
+                                        budget=output_budget, root_available=root_available)
         result = {key: project[key] for key in ("project_id", "name", "root", "summary", "revision")}
         result.update(ok=True, root_available=root_available)
         return page(result, "modules", [{"name": row["name"], "summary": row["summary"]} for row in rows[:limit]],
