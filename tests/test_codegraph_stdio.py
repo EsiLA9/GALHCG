@@ -60,6 +60,8 @@ class CodeGraphStdioTests(unittest.IsolatedAsyncioTestCase):
             schema_bytes = len(listed.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8"))
             empty = await self.call(client, "graph_project", {"workspace_path": str(self.root / "src")})
             self.assertEqual((empty["name"], empty["modules"], empty["revision"]), ("游戏", [], 0))
+            attention = await self.call(client, "graph_health", {"project_id": "demo", "check": "attention"})
+            self.assertEqual((attention["level"], attention["results"]), ("quiet", []))
             await self.call(client, "graph_inspect", {"project_id": "demo", "node_id": "old"}, "invalid_input")
             await self.call(client, "graph_search", {"project_id": "demo", "query": "保存", "target": "terms"}, "invalid_input")
             written = await self.call(client, "graph_edit", self.fixture)

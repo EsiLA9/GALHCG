@@ -55,7 +55,7 @@ function useRevision(data) {
 
 const graph = graphView({call, select, showFile: file.open, report, revision: () => state.revision, useRevision});
 const editor = graphEditor({host: get("#workspace-dialogs"), call, revision: () => state.revision, committed: afterCommit});
-const health = graphHealthPanel({host: get("#workspace-dialogs"), call, selected: () => state.selected,
+const health = graphHealthPanel({host: get("#workspace-dialogs"), call, selected: () => state.selected, select,
   committed: afterCommit, showFile: file.open});
 const createButton = button("新增节点", () => editor.open("create", state.selected), "ribbon-tool");
 const healthButton = button("图健康", () => { if (editor.canLeave()) health.open(); }, "ribbon-tool");

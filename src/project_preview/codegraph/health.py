@@ -12,6 +12,47 @@ from .query import MAX_OUTPUT_BYTES, json_size, page, validate_window
 from .store import CodeGraphError
 
 
+ATTENTION_LIMIT = 3
+ATTENTION_CHILDREN = 8
+ATTENTION_DEPTH = 5
+
+
+def _attention(connection: Connection, project_id: str, limit: int) -> dict:
+    rows = connection.execute(
+        """
+        WITH RECURSIVE levels(node_id, depth) AS (
+            SELECT node_id, 1 FROM nodes WHERE project_id = :project AND parent_id IS NULL
+            UNION ALL
+            SELECT node.node_id, levels.depth + 1
+            FROM nodes AS node JOIN levels ON node.parent_id = levels.node_id
+            WHERE node.project_id = :project
+        ), child_counts AS (
+            SELECT parent_id, count(*) AS children FROM nodes
+            WHERE project_id = :project AND parent_id IS NOT NULL GROUP BY parent_id
+        ), metrics AS (
+            SELECT node.name, node.name_key, levels.depth, coalesce(child_counts.children, 0) AS children
+            FROM levels JOIN nodes AS node ON node.node_id = levels.node_id
+            LEFT JOIN child_counts ON child_counts.parent_id = node.node_id
+        )
+        SELECT name, depth, children FROM metrics
+        WHERE children >= :children OR depth >= :depth
+        ORDER BY max(1.0 * children / :children, 1.0 * depth / :depth) DESC, name_key
+        LIMIT :limit
+        """,
+        {"project": project_id, "children": ATTENTION_CHILDREN, "depth": ATTENTION_DEPTH,
+         "limit": min(limit, ATTENTION_LIMIT)},
+    )
+    results = []
+    for row in rows:
+        entry = {"name": row["name"]}
+        if row["children"] >= ATTENTION_CHILDREN:
+            entry["children"] = row["children"]
+        if row["depth"] >= ATTENTION_DEPTH:
+            entry["depth"] = row["depth"]
+        results.append(entry)
+    return {"level": "watch" if results else "quiet", "results": results}
+
+
 def _summary(connection: Connection, project_id: str) -> dict:
     row = connection.execute(
         """
@@ -203,10 +244,10 @@ def graph_health(
 ) -> dict:
     try:
         validate_window(limit, offset, revision)
-        if type(neighbors) is not bool or check not in ("summary", "quality", "changed"):
+        if type(neighbors) is not bool or check not in ("attention", "summary", "quality", "changed"):
             raise CodeGraphError("invalid_input", "健康检查类型或 neighbors 不合法。")
         if (check != "changed" and (path is not None or neighbors)) or (
-            check == "summary" and (name is not None or offset != 0)
+            check in ("attention", "summary") and (name is not None or offset != 0)
         ) or (name is not None and path is not None):
             raise CodeGraphError("invalid_input", "健康检查参数组合不合法。")
         if path is not None:
@@ -217,6 +258,11 @@ def graph_health(
             if revision is not None and revision != actual:
                 return {"ok": False, "error": "revision_conflict", "message": "图已变化，请重新查询。", "revision": actual}
             result = {"ok": True, "project_id": project_id, "revision": actual, "check": check}
+            if check == "attention":
+                result.update(_attention(connection, project_id, limit))
+                if json_size(result) > output_budget:
+                    raise CodeGraphError("output_budget", "输出上限不足以返回健康概览。")
+                return result
             if check == "summary":
                 result["counts"] = _summary(connection, project_id)
                 if json_size(result) > output_budget:

@@ -199,7 +199,7 @@ class EditArgs(Closed):
 
 class HealthArgs(Closed):
     project_id: ProjectId
-    check: Literal["summary", "quality", "changed"] = "summary"
+    check: Literal["attention", "summary", "quality", "changed"] = "summary"
     name: Name = None
     path: PathValue = None
     neighbors: bool = False
@@ -225,7 +225,7 @@ TOOLS = {
     "graph_inspect": (InspectArgs, "Open a node or read a merged observation of formal names.", _inspect),
     "graph_read": (ReadArgs, "Read current files, locate a literal symbol, list a directory or read a batch.", graph_read),
     "graph_edit": (EditArgs, "Apply one graph batch at the current revision or preview its effects.", edit),
-    "graph_health": (HealthArgs, "Read graph counts, quality hints or current mapped-file changes.", graph_health),
+    "graph_health": (HealthArgs, "Read a short attention overview or run a targeted graph health check.", graph_health),
 }
 
 

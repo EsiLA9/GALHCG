@@ -172,7 +172,7 @@ graph_health(project_id, check="summary", name?, path?, neighbors=false,
              limit=20, offset=0, revision?)
 ```
 
-check=`summary|quality|changed`。summary 不接受 name/path/neighbors，统计 Module/Concept、横向边、映射、未复核 Concept；不计算覆盖率、不扫描。quality 可 name（正式名含子树），只查已存图；报告无直接入口叶 Concept、语言歧义中缺少语境注记的候选（存在歧义本身不是缺陷）、无阅读理由的映射，均为提示非强制错误。精确名称/别名歧义以整个项目计算，再筛选范围中缺乏 note 的别名候选；不自动修复。分页按稳定问题序；没有自动修复。changed 支持 name（该节点及后代）、path（精确映射路径，可缺失），二选一或均省略（全图分页）。每条记录为一条映射及本次文件状态，按 path/name 固定序；同次 dedup 读取；neighbors=true 只给该页受影响节点的有界直接横向邻居列表与原因，不写状态、不递归。offset 是映射记录偏移，未核对记录不能计入已处理；预算不够返回可前进 next_offset，零进展提示缩小范围/文件超限按 inaccessible 处理。reviewed_at 与文件基线状态分开。图 revision 只保护映射集合，磁盘 live。
+check=`attention|summary|quality|changed`。summary 不接受 name/path/neighbors，统计 Module/Concept、横向边、映射、未复核 Concept；不计算覆盖率、不扫描。quality 可 name（正式名含子树），只查已存图；报告无直接入口叶 Concept、语言歧义中缺少语境注记的候选（存在歧义本身不是缺陷）、无阅读理由的映射，均为提示非强制错误。精确名称/别名歧义以整个项目计算，再筛选范围中缺乏 note 的别名候选；不自动修复。分页按稳定问题序；没有自动修复。changed 支持 name（该节点及后代）、path（精确映射路径，可缺失），二选一或均省略（全图分页）。每条记录为一条映射及本次文件状态，按 path/name 固定序；同次 dedup 读取；neighbors=true 只给该页受影响节点的有界直接横向邻居列表与原因，不写状态、不递归。offset 是映射记录偏移，未核对记录不能计入已处理；预算不够返回可前进 next_offset，零进展提示缩小范围/文件超限按 inaccessible 处理。reviewed_at 与文件基线状态分开。图 revision 只保护映射集合，磁盘 live。
 
 ```json
 {"project_id":"demo","check":"changed","path":"src/contracts/world.ts","neighbors":true}
@@ -183,6 +183,8 @@ check=`summary|quality|changed`。summary 不接受 name/path/neighbors，统计
 ```
 
 健康查看不更新 baseline，不写 freshness，节点卡片下一次仍默认 not_checked。错误或预算不能伪装成健康。
+
+`check="attention"` 为项目级粗略层级提示，审阅台打开图健康时默认读取。返回 `level="quiet"|"watch"` 和最多三个 `results`，只附触发的 `children` 或 `depth`，可用 `limit` 缩小返回数量。原型从八个直属子项或第五层起提示，第一层为根模块。概览不分页，只读图内数据。具体阈值等 ACProgram 样本验证后调整。其他详细检查由调用者显式启动。
 
 ## 8. UI 与 CLI 的同一业务入口
 

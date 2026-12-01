@@ -89,6 +89,14 @@ async function verifyStructure(page) {
   const longName = "W".repeat(115);
   await go("galhcg");
   await box("GALHCG").waitFor();
+  await page.getByRole("button", {name: "图健康", exact: true}).click();
+  const health = page.getByRole("dialog", {name: "图健康", exact: true});
+  const attention = health.getByRole("button", {name: /MCP and Browser Consumers/});
+  await attention.waitFor();
+  assert.equal(await health.getByRole("button", {name: "检查项目文件"}).isVisible(), false);
+  assert.equal(await health.getByRole("button", {name: "继续检查"}).count(), 0);
+  await attention.click();
+  await page.locator("#concept-inspector").getByRole("heading", {name: "MCP and Browser Consumers"}).waitFor();
   assert.equal(await stage.locator(".structure-card").count(), 13);
   await box("GALHCG").getByRole("button", {name: "更多顶层模块"}).click();
   await box("Sample 09").waitFor();
@@ -321,6 +329,7 @@ async function verifyHealth(page) {
 
   async function byPath() {
     await click(page, "图健康");
+    await dialog.locator("summary", {hasText: "详细检查"}).click();
     await dialog.getByLabel("健康检查路径").fill(world);
     await click(dialog, "按路径检查");
     await dialog.getByText("图修订 " + current.revision, {exact: true}).waitFor();

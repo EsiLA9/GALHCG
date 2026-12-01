@@ -10,7 +10,7 @@ const problemLabels = {
 };
 const counts = {modules: "模块", concepts: "概念", unreviewed_concepts: "未复核概念", relations: "横向关系", mappings: "源码映射"};
 
-export function graphHealthPanel({host, call, selected, committed, showFile}) {
+export function graphHealthPanel({host, call, selected, select, committed, showFile}) {
   const panel = element("dialog", "codegraph-dialog codegraph-health-dialog");
   const title = element("h2", "", "图健康与复核");
   title.id = "graph-health-title";
@@ -66,6 +66,18 @@ export function graphHealthPanel({host, call, selected, committed, showFile}) {
         }
         content.append(grid);
       }
+      if (data.check === "attention") {
+        for (const row of data.results) {
+          const entry = button(row.name, () => { reset(); void select(row.name); }, "codegraph-entry");
+          const reasons = [];
+          if (row.children) reasons.push(row.children + " 个直属子项");
+          if (row.depth) reasons.push("第 " + row.depth + " 层");
+          entry.append(element("small", "", reasons.join(" · ")));
+          content.append(entry);
+        }
+        status.textContent = data.level === "watch" ? "建议先看以下节点。" : "暂未发现明显的层级压力。";
+        return;
+      }
       for (const row of data.results || []) content.append(renderRow(row));
       for (const hint of data.neighbors || []) {
         content.append(element("p", "section-hint", [hint.via, hint.name, hint.direction, fileStates[hint.reason]].filter(Boolean).join(" · ")));
@@ -89,6 +101,10 @@ export function graphHealthPanel({host, call, selected, committed, showFile}) {
 
   function open() {
     show("图健康");
+    const details = element("details");
+    details.append(element("summary", "text-button", "详细检查"));
+    const actions = element("div", "codegraph-actions");
+    details.append(actions);
     const path = element("input");
     path.placeholder = "项目相对路径";
     path.setAttribute("aria-label", "健康检查路径");
@@ -104,12 +120,13 @@ export function graphHealthPanel({host, call, selected, committed, showFile}) {
       }
       void load({check: "changed", ...extra, neighbors: neighbors.checked});
     }
-    controls.append(button("图摘要", () => load({check: "summary"})),
+    actions.append(button("图摘要", () => load({check: "summary"})),
       button("质量提示", () => load({check: "quality", ...(selected() ? {name: selected().name} : {})})),
       button("检查项目文件", () => changed("project")),
       button("检查所选节点", () => changed("name")), neighborLabel,
       path, button("按路径检查", () => changed("path")));
-    void load({check: "summary"});
+    controls.append(button("关注概览", () => load({check: "attention"})), details);
+    void load({check: "attention"});
   }
 
   async function review(card) {

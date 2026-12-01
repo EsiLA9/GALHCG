@@ -42,6 +42,33 @@ class CodeGraphHealthTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         return {item["name"]: item for item in result["results"]}
 
+    def test_attention_is_a_bounded_read_only_structural_hint(self):
+        quiet = self.health(check="attention")
+        self.assertEqual((quiet["level"], quiet["results"]), ("quiet", []))
+        changes = [{"op": "create", "name": "A Wide", "type": "Module", "summary": "Wide branch"}]
+        changes.extend({"op": "create", "name": f"Child {i}", "type": "Concept",
+                        "parent": "A Wide", "summary": "Child"} for i in range(8))
+        parent = "Content"
+        for depth in range(2, 8):
+            name = f"Z Depth {depth}"
+            changes.append({"op": "create", "name": name, "type": "Module", "parent": parent, "summary": "Nested"})
+            parent = name
+        self.assertTrue(edit(self.projects, "demo", changes, revision=1)["ok"])
+        before = self.projects.store.path.read_bytes()
+        with patch("project_preview.codegraph.review.observe") as observed:
+            data = self.health(check="attention", limit=50, revision=2)
+            observed.assert_not_called()
+        self.assertEqual(data["results"], [
+            {"name": "Z Depth 7", "depth": 7}, {"name": "Z Depth 6", "depth": 6},
+            {"name": "A Wide", "children": 8},
+        ])
+        self.assertEqual(data["level"], "watch")
+        self.assertNotIn("next_offset", data)
+        self.assertEqual(self.health(check="attention", limit=1)["results"], data["results"][:1])
+        self.assertEqual(self.health(check="attention", offset=1)["error"], "invalid_input")
+        self.assertEqual(self.health(check="attention", revision=1)["error"], "revision_conflict")
+        self.assertEqual(self.projects.store.path.read_bytes(), before)
+
     def test_independent_baselines_and_read_only_health(self):
         self.assertEqual({item["status"] for item in self.status().values()}, {"unreviewed"})
         with patch("project_preview.codegraph.review.observe", wraps=review.observe) as observed:
