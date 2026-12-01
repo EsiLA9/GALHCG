@@ -48,7 +48,7 @@ class ProjectPaths:
     def __init__(self, projects: Projects) -> None:
         self.projects = projects
 
-    def _files(self, project_id: str, connection: Connection | None = None) -> ProjectFiles:
+    def files(self, project_id: str, connection: Connection | None = None) -> ProjectFiles:
         project = self.projects.get(project_id, connection=connection)
         root = Path(project["root"])
         try:
@@ -61,26 +61,29 @@ class ProjectPaths:
     def resolve(
         self, project_id: str, path: str, *, directory: bool = False, connection: Connection | None = None
     ) -> tuple[str, Path]:
-        files = self._files(project_id, connection)
-        try:
-            relative, absolute = files._path_for(path, allow_root=directory)
-            mode = absolute.lstat().st_mode
-            expected = stat.S_ISDIR if directory else stat.S_ISREG
-            if not expected(mode):
-                raise CodeGraphError("path_type", "路径的文件类型与操作不符。")
-            if files._is_ignored(relative, is_dir=directory):
-                raise CodeGraphError("path_excluded", "路径已被项目忽略规则排除。")
-            return relative, absolute
-        except ToolFailure as exc:
-            raise _path_error(exc.code, exc.message) from exc
-        except FileNotFoundError as exc:
-            raise CodeGraphError("path_missing", "路径已不存在。") from exc
-        except OSError as exc:
-            raise CodeGraphError("path_unreadable", "无法读取路径。") from exc
+        return resolve_path(self.files(project_id, connection), path, directory=directory)
 
     def read_file(self, project_id: str, path: str) -> dict:
         """Read a bounded text preview without a mapping, scan or content hash."""
-        result = self._files(project_id).preview(path=path)
+        result = self.files(project_id).preview(path=path)
         if not result["ok"]:
             raise _path_error(result["error"], result["message"])
         return result
+
+
+def resolve_path(files: ProjectFiles, path: str, *, directory: bool = False) -> tuple[str, Path]:
+    try:
+        relative, absolute = files._path_for(path, allow_root=directory)
+        mode = absolute.lstat().st_mode
+        expected = stat.S_ISDIR if directory else stat.S_ISREG
+        if not expected(mode):
+            raise CodeGraphError("path_type", "路径的文件类型与操作不符。")
+        if files._is_ignored(relative, is_dir=directory):
+            raise CodeGraphError("path_excluded", "路径已被项目忽略规则排除。")
+        return relative, absolute
+    except ToolFailure as exc:
+        raise _path_error(exc.code, exc.message) from exc
+    except FileNotFoundError as exc:
+        raise CodeGraphError("path_missing", "路径已不存在。") from exc
+    except OSError as exc:
+        raise CodeGraphError("path_unreadable", "无法读取路径。") from exc

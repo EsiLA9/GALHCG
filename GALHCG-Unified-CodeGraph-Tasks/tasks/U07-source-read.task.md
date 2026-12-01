@@ -1,6 +1,6 @@
 # U07 · 实际文件搜索、阅读与符号字面定位
 
-状态：待施工｜前置：U01｜共同合同：`../spec/03-mcp-contract.md` §3（path/source）、§5
+状态：已完成｜前置：U01｜共同合同：`../spec/03-mcp-contract.md` §3（path/source）、§5
 
 ## 1. 目标
 
@@ -45,4 +45,6 @@ FileSearchPosition { path, line? | end? }
 
 ## 6. 施工记录
 
-待填写。
+2026-12-01 从 `53610f4` 开工。`source_read.graph_read()` 支持 UTF-8 文件的行读、符号候选、单层目录与批读。安全打开前后核对路径及句柄元数据。`source_search.search_files()` 共享安全路径规则，按真实目录顺序和文件行位置续页，允许上一页路径在两次调用间消失。
+
+DemoGame 实测 `openPaymentEditor` 第 3500 行及 `updateView` 两个候选。专项验证 4503 字符长行、无效文本、读取时变化、空文件、目录/批读续页、路径和源码续页、无命中进度、忽略规则，以及调用前后数据库文件相同。
