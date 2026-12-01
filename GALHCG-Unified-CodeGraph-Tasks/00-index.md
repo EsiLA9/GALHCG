@@ -9,6 +9,7 @@
 - [04-fixture-and-acceptance](spec/04-fixture-and-acceptance.md)：真实固定样本、测试矩阵与端到端验收。
 - [05-semantic-content-design](spec/05-semantic-content-design.md)：Module/Concept 内容书写、八大模块 DFS 样例（不是软件遍历任务）。
 - [06-language-and-concepts](spec/06-language-and-concepts.md)：统一术语、歧义及人机沟通的具体设计。
+- [07-progressive-observation](spec/07-progressive-observation.md) 定义下一阶段的连续文本观察、焦点与邻居矩阵，以及纯图认知验收。
 - [固定数据](fixture/graph-create.json) / [SQL](fixture/schema.sql) / [项目源码](fixture/DemoGame/README.md)。
 
 ## 任务与依赖
