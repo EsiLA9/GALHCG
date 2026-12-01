@@ -11,6 +11,7 @@ import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -23,6 +24,15 @@ from project_preview.progressive_edit import ProgressiveEdit
 logger = logging.getLogger(__name__)
 MAX_REQUEST_BYTES = 64_000
 STATIC_FILES = {"app.css", "app.js"}
+DEV_WATCH_FILES = ("index.html", *sorted(STATIC_FILES), "dev-reload.js")
+
+
+def _dev_asset_version() -> str | None:
+    static_dir = Path(__file__).with_name("static")
+    try:
+        return "-".join(str((static_dir / name).stat().st_mtime_ns) for name in DEV_WATCH_FILES)
+    except OSError:
+        return None
 
 
 def _redact_version_tokens(value: Any) -> Any:
@@ -75,14 +85,15 @@ def _safe_open_file(
 
 
 def _handler_type(
-    index: ProjectIndex, session_token: str, editor_command: list[str] | None
+    index: ProjectIndex, session_token: str, editor_command: list[str] | None, *, dev: bool = False
 ) -> type[BaseHTTPRequestHandler]:
     class LocalUIHandler(BaseHTTPRequestHandler):
         server_version = "ProjectPreviewUI/1"
         sys_version = ""
 
         def log_message(self, fmt: str, *args: Any) -> None:
-            logger.info("%s - %s", self.client_address[0], fmt % args)
+            if not (dev and self.path == "/__dev/version"):
+                logger.info("%s - %s", self.client_address[0], fmt % args)
 
         def _origin_ok(self) -> bool:
             port = self.server.server_port
@@ -137,18 +148,26 @@ def _handler_type(
                 self._send_json({"ok": False, "error": "origin_denied", "message": "只接受本地界面来源。"}, 403)
                 return
             parsed = urlsplit(self.path)
+            if dev and parsed.path == "/__dev/version":
+                version = _dev_asset_version()
+                self._send_json({"version": version}, status=200 if version is not None else 503)
+                return
             if parsed.path == "/":
+                dev_version = _dev_asset_version() if dev else None
                 try:
                     page = files("project_preview").joinpath("static", "index.html").read_text(encoding="utf-8")
                 except OSError:
                     self._send_json({"ok": False, "error": "ui_unavailable", "message": "前端静态资源未安装。"}, 500)
                     return
                 page = page.replace("__LOCAL_UI_TOKEN__", session_token)
+                if dev:
+                    script = f'<script defer src="/assets/dev-reload.js" data-version="{dev_version or ""}"></script>'
+                    page = page.replace("</head>", f"  {script}\n  </head>", 1)
                 self._send_bytes(page.encode("utf-8"), "text/html; charset=utf-8")
                 return
             if parsed.path.startswith("/assets/"):
                 name = parsed.path.removeprefix("/assets/")
-                if name not in STATIC_FILES:
+                if name not in STATIC_FILES and not (dev and name == "dev-reload.js"):
                     self._send_json({"ok": False, "error": "not_found", "message": "资源不存在。"}, 404)
                     return
                 try:
@@ -201,6 +220,11 @@ def _handler_type(
             project_id = body.get("project_id")
             if not isinstance(project_id, str) or project_id not in index.projects:
                 return {"ok": False, "error": "unknown_project", "message": "请选择一个当前已配置项目。", "project_id": project_id}
+            if path == "/api/terms":
+                from project_preview.terminology import search_terms
+
+                return search_terms(index, project_id, body.get("query", ""), limit=body.get("limit"),
+                                    offset=body.get("offset", 0), node_id=body.get("node_id"))
             if path == "/api/ai-search":
                 # Share graph_search's read adapter, including project defaults,
                 # exact-term ranking, domain boundaries and continuation arguments.
@@ -323,14 +347,14 @@ def _handler_type(
 
 def serve_local_ui(
     index: ProjectIndex, *, port: int = 0, open_browser: bool = True,
-    editor: str | None = None,
+    editor: str | None = None, dev: bool = False,
 ) -> None:
     if type(port) is not int or not 0 <= port <= 65535:
         raise ValueError("port 必须是 0–65535 的整数。")
     editor_value = editor or os.environ.get("VISUAL") or os.environ.get("EDITOR")
     editor_command = shlex.split(editor_value) if editor_value else None
     token = os.urandom(32).hex()
-    handler = _handler_type(index, token, editor_command)
+    handler = _handler_type(index, token, editor_command, dev=dev)
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     server.daemon_threads = True
     url = f"http://127.0.0.1:{server.server_port}/"

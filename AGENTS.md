@@ -1,6 +1,6 @@
 # GALHCG 项目任务文档约定
 
-本项目自身任务入口是 `tasks/active.md`；提出、执行、验收和归档流程见 `tasks/README.md`，新任务使用 `tasks/template.md`。默认只读取当前索引和用户指定或本次选中的任务，不批量加载任务正文；索引不构成执行全部任务的授权。
+本项目自身任务入口是 `tasks/active.md`；提出、执行、验收和归档流程见 `tasks/README.md`，新任务使用 `tasks/template.md`。默认只读取当前索引和用户指定或本次选中的任务，不批量加载任务正文；索引不构成执行全部任务的授权。按本轮意图选择记录、方案、施工或验收入口，见 [Agent 任务引导](tasks/agent-guide.md)。
 
 已完成或取消的任务移到 `tasks/archive/YYYY/`，从当前索引移除。归档按需读取，日常全项目源码/文档检索排除 `tasks/archive/**`（MCP source 使用对应 exclude）。只有用户指定历史、追溯决定或当前问题需要时才限定范围读取归档。历史任务结论必须对照当前源码，长期有效说明维护在正式文档中。任务索引、任务正文和归档保存在本地。
 
@@ -25,7 +25,7 @@ simple 的最新字段和示例以当前 MCP schema、`graph_help` 及[渐进式
 ## 按问题选择工具
 
 - **认识项目**：用 `graph_project` 按绝对 `workspace_path` 匹配项目身份；已确认后可用 `project_id` 展开有限目录/模块信息。核对根目录后才继续项目绑定调用。
-- **搜索**：`graph_search(target="graph")` 查节点与地图字段；`target="path"` 按路径文字查找；只有 `target="source"` 搜索源码正文并返回匹配片段。三种 target 独立执行，不自动回退。query 可为一个字符串或最多 8 个词组的并集列表；检查结果的 `matched_queries`。图内 miss 不能证明源码中不存在。
+- **搜索**：`graph_search(target="graph")` 查节点与地图字段；`target="path"` 按路径文字查找；只有 `target="source"` 搜索源码正文并返回匹配片段。已连接的 schema 有 `target="terms"` 时可查独立术语、节点 Alias 和易混淆候选。各 target 独立执行，不自动回退。query 可为一个字符串或最多 8 个词组的并集列表。图、路径和源码结果看 `matched_queries`，术语结果看 `matches`。图内 miss 不能证明源码中不存在。
 - **检查节点**：用 `graph_inspect` 默认 `card` 查看节点和有界关键邻居；按需选择 `structure`、`dependencies`、`files`、`relations`、`traverse` 或 `evidence`。关键邻居是选集，不代表完整邻接；保留关系类型、方向、两端 ID、角色及分页完整性。
 - **读取源码**：先从地图或路径结果取得项目内路径，再用 `graph_read` 读取当前磁盘。单文件、目录和批读按当前 schema 使用；续读必须使用响应给出的行号、offset 或 cursor。合法未索引文件可读取，但不得伪造 File 节点或自动刷新清单。
 - **帮助**：字段或错误不明确时调用 `graph_help` 查看当前注册集合、主题说明和 schema；帮助不启用管理工具。

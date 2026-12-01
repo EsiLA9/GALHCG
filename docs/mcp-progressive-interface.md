@@ -35,12 +35,18 @@ graph_search(target="graph", query=<关键词>, node_types=["Module"])
 
 这条发现链路只查已保存图谱和路径映射，不搜索源码正文；文件发现以路径为终点，不返回源码正文、snippet、匹配行或上下文。`target="path"` 是按路径文字找文件，不搜索文件正文。`target="source"` 是源码字面搜索，会返回命中片段，并可能附带上下文；它不是“只返回路径”的模式，也不属于上述渐进发现链路。图节点摘要可作为导航说明，源码事实仍需在任务需要时通过 `graph_read` 显式核实。
 
+### 术语查询与意图消歧
+
+`graph_search(target="terms")` 查询项目 TOML 术语表及 Module/Concept 的名称和 Alias。它接受 `query`、`offset`、`limit`，每页最多 10 条。每条候选返回命中的原词、词形与精确或字面命中，另可见定义、来源、易混淆项和已知关联节点。独立术语和节点投影各自保留身份。按 `next_offset` 或 `continuation` 续读。文件或图在续读期间修改时，从第一页重新查。配置了术语表但无法解析时，响应仍可保留节点候选，并给出 `glossary_diagnostic` 和未完成状态。
+
+在已核对的 GALHCG 工作目录里，用户说「刷新一下这个节点，看看依据有没有过期」时，可先用 `query=["刷新","依据"]` 查候选。结果指出刷新清单的对象是项目或目录，而重新核验依据针对节点/边引用的文件。Agent 应结合当前对象和目标确定意图，有需要时检查目标节点及 Evidence，或者读取术语来源。命中只返回候选。需要在多个可能写入对象之间选择时，先确认用户指向哪个对象。术语查询本身为只读。
+
 ## 七个入口与旧能力映射
 
 | 入口 | 默认行为 | 显式展开 | 旧能力 |
 | --- | --- | --- | --- |
 | graph_project | 身份、简介、直接模块 | expand：范围定义与有界语义目录；模块/目录各自分页 | resolve_project、project_info、部分 overview |
-| graph_search | graph 域名称/别名精确优先的候选检索 | target=path/source，显式目录和 source 过滤 | lookup、路径/源码 search |
+| graph_search | graph 域名称/别名精确优先的候选检索 | target=path/source，显式目录和 source 过滤；target=terms 查术语候选 | lookup、路径/源码 search |
 | graph_inspect | 节点卡片、最多 8 个确定性关键邻居 | structure、dependencies、files、relations、traverse、evidence | context、map_view、traverse |
 | graph_read | 默认最多 80 行当前磁盘预览 | kind=directory/batch；行续读与批次分页 | preview、preview_many、browse、路径身份查询 |
 | graph_help | 短说明与真实注册集合 | examples/schema、错误、管理能力介绍 | 新薄帮助装配 |
@@ -55,7 +61,7 @@ graph_search(target="graph", query=<关键词>, node_types=["Module"])
 
 `graph_search` 默认不读源码、不展开邻接；图内完整 miss 只表示当前图域和筛选范围内零命中。路径/源码必须显式选择，不完整、截断和失败不能解释成不存在。图查询失败保留错误，不暗中换匹配算法或扫描磁盘。图内摘要是保存释义，源码事实仍须读取文件。
 
-`scope_result.status` 描述搜索结果，`effective_scope` 给出筛选范围，顶层提供未查询域和分页状态。图搜索的 `metadata_hash` 和 `revision` 用于比较多页结果是否需要重查，仅在存在下一页或正在续页时返回。
+图、路径和源码域的 `scope_result.status` 描述搜索结果，`effective_scope` 给出筛选范围，顶层提供未查询域和分页状态。图搜索的 `metadata_hash` 和 `revision` 用于比较多页结果是否需要重查，仅在存在下一页或正在续页时返回。
 
 `graph_inspect` 的关键邻居按固定关系/方向组有界选择，保留真实边类型、方向、两端身份、角色与入选理由。它是选集；节点本体、结构、邻接、节点 Evidence 和边 Evidence 的完整性分别描述。密度只是复核线索，不证明节点应拆分。
 

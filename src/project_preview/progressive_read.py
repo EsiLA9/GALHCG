@@ -313,15 +313,22 @@ class ProgressiveRead:
         context_lines: int = 0,
         scope_name: str | None = None,
     ) -> dict[str, Any]:
-        """Search one explicitly selected domain: graph, path, or source.
+        """Search one explicitly selected domain: graph, path, source, or terms.
 
         ``query`` accepts one string or a union list of at most 8 literal terms;
         the union is computed by the shared retrieval implementations.
         """
         if target == "map":
             target = "graph"
+        if target == "terms":
+            if directory or context_lines or any(value is not None for value in
+                    (include, exclude, case_sensitive, node_types, lifecycles, scope_name)):
+                return self._error("invalid_input", "terms 只接受 query、limit 和 offset。", project_id=project_id, request_executed=False)
+            from project_preview.terminology import search_terms
+
+            return search_terms(self.index, project_id, query, limit=limit, offset=offset)
         if target not in {"graph", "path", "source"}:
-            return self._error("invalid_input", "target 必须是 graph、path 或 source。", project_id=project_id, request_executed=False)
+            return self._error("invalid_input", "target 必须是 graph、path、source 或 terms。", project_id=project_id, request_executed=False)
         if project_id not in self.index.projects:
             return self._error("unknown_project", f"未配置 project_id：{project_id}", project_id=project_id, request_executed=False)
         from project_preview.content_query import normalize_query_terms

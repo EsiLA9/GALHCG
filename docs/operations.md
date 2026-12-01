@@ -52,6 +52,18 @@ python -m venv .venv
 
 “查看工具调用与查询反馈”展示该页 `graph_search` 参数和查询反馈。本功能与 MCP 共用 `ProgressiveRead.search` 查询逻辑，不调用语言模型；AI 后续改词、展开关系或读取文件仍取决于具体任务。搜索不刷新清单、不修改语义图、不写 freshness，候选摘要不能替代当前文件事实。
 
+### 前端开发自动刷新
+
+在仓库根目录运行：
+
+```powershell
+npm run dev
+```
+
+这个入口使用现有的 `.venv`，从与 Windows 启动器相同的 SQLite 项目登记表加载数据，默认打开本地浏览器。需要指定端口或仅启动服务时，可用 `npm run dev -- --port 8765 --no-browser`，然后打开终端显示的地址。需要切换数据库目录时沿用 `GALHCG_DATA_DIR` 或 `--data-dir`。
+
+保存 `src/project_preview/static/` 下的 `index.html`、`app.css` 或 `app.js` 后，浏览器自动整页刷新。刷新后需要重新选择项目，未提交的表单内容会丢失。修改 Python 后端后，在终端按 Ctrl+C 停止服务，再运行启动命令。Node.js 只负责启动，项目无需安装 npm 依赖。
+
 ### 本仓库的 Windows 启动器
 
 根目录的 `启动前端.cmd` 是为本仓库 checkout 配置的便捷入口，不是其他安装的通用默认值。脚本只做三件事：设置 `PYTHONPATH`、以 `--registry-only` 启动界面、失败时暂停显示错误——界面直接加载共享数据目录登记表中的所有有效项目，不再做启动前项目身份检查；项目登记由 MCP 侧的 `--project ID=PATH` 或 `initialize_project` 负责。除 `--port`、`--no-browser`、`--editor` 外，其余参数原样透传给 `ui_cli`（例如 `--allow-root` 限制加载范围）。启动日志显示实际数据目录。

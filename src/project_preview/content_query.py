@@ -74,7 +74,7 @@ def _snippet(value: str, query: str, sensitive: bool) -> dict[str, Any]:
 def query_nodes(index, project_id: str, query: str | list[str], *, mode: str = "lookup", fields: list[str] | None = None,
                 scope_name: str | None = None, node_types: list[str] | None = None,
                 lifecycles: list[str] | None = None, case_sensitive: bool | None = None,
-                limit: int | None = None, offset: int = 0) -> dict[str, Any]:
+                limit: int | None = None, offset: int = 0, with_aliases: bool = False) -> dict[str, Any]:
     info = load_project_info(index, project_id)
     if not info.get("ok"):
         return info
@@ -201,6 +201,8 @@ def query_nodes(index, project_id: str, query: str | list[str], *, mode: str = "
                 entry["snippets"] = snippets
             elif matched_aliases:
                 entry["matched_aliases"] = matched_aliases
+            if with_aliases:
+                entry["aliases"] = values["aliases"]
             if entry["path"] is None:
                 entry.pop("path")
             entries.append(entry)

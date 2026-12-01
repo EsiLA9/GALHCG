@@ -8,11 +8,14 @@
 !/agentsForOther.md
 !/GALHCG Agent 接入片段.md
 !/pyproject.toml
+!/package.json
+!/dev.cjs
 !/启动前端.cmd
 
 !/.galhcg/
 /.galhcg/*
 !/.galhcg/project.toml
+!/.galhcg/glossary.toml
 
 !/src/
 /src/*
@@ -23,6 +26,7 @@
 /src/project_preview/static/*
 !/src/project_preview/static/app.css
 !/src/project_preview/static/app.js
+!/src/project_preview/static/dev-reload.js
 !/src/project_preview/static/index.html
 
 !/tests/

@@ -4,6 +4,8 @@ display_name = "GALHCG"
 summary = "本地项目地图、源码导航与语义查询服务。图内摘要用于导航，源码事实需读取实际文件。"
 entrypoints = ["README.md", "docs/quickstart.md", "docs/project-query.md", "tasks/active.md"]
 
+glossary = ".galhcg/glossary.toml"
+
 [defaults]
 limit = 20
 case_sensitive = false

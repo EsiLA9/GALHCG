@@ -207,6 +207,7 @@ def make_server(
             instructions=(
                 "GALHCG：先将任务的绝对工作目录传给 graph_project，并核对返回的项目根目录。"
                 "后续显式传入返回的 project_id，使用 graph_search、graph_inspect 和 graph_read。"
+                '项目用语不确定时可用 graph_search(target="terms") 取得术语、节点 Alias 和易混淆候选。'
                 "按 next 选择下一步，按各结果的分页字段续读。"
                 "读取不更新图、清单或 freshness。graph_edit 默认预览，提交需要显式 apply 和预览修订。"
                 "用 graph_help 查看当前连接的实际注册能力与参数。"

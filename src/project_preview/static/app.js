@@ -4,6 +4,7 @@
   const $ = (id) => document.getElementById(id);
   const token = document.querySelector('meta[name="local-ui-token"]')?.content || "";
   const GRAPH_CARD_WIDTH = 220;
+  const MAX_BACKGROUND_LEAVES = 24;
   const GRAPH_SPACING = {
     roomy: { horizontal: 84, vertical: 44 },
     spacious: { horizontal: 144, vertical: 76 },
@@ -35,6 +36,7 @@
     previewSequence: 0, fileSearchSequence: 0,
     cardMappingCache: new Map(), cardPreviewEpoch: 0, cardPreviewSequence: 0,
     activeCardPreview: null, cardPreviewCloseTimer: null, suppressCardPreviewFocus: false,
+    termsSequence: 0, termsNodeId: null,
     changeSequence: 0, changeOwnerSequence: 0, changeEntries: [], changeNextOffset: null,
     changeResponse: null, changeLoading: false,
     aiSearchSequence: 0, aiSearchEntries: [],
@@ -995,7 +997,7 @@
   }
 
   function setProjectActionsEnabled(enabled) {
-    for (const id of ["concept-search", "tree-reload", "tree-refresh", "changes-open", "ai-search-open", "node-create-open", "browse-view"]) {
+    for (const id of ["concept-search", "tree-reload", "tree-refresh", "changes-open", "ai-search-open", "terms-open", "node-create-open", "browse-view"]) {
       $(id).disabled = !enabled;
     }
   }
@@ -1065,6 +1067,7 @@
     const project = state.projects.find((item) => item.project_id === projectId);
     if (!project) return;
     if ($("ai-search-dialog").open) $("ai-search-dialog").close();
+    if ($("terms-dialog").open) $("terms-dialog").close();
     state.aiSearchSequence += 1;
     state.aiSearchEntries = [];
     $("ai-search-results").replaceChildren();
@@ -1618,6 +1621,31 @@
     state.graphData = { nodes, edges };
   }
 
+  async function readStructureScope(branch, spec, scope, isCurrent) {
+    const projectId = state.projectId;
+    const readPage = (cursor) => postJson("/api/traverse", {
+      project_id: projectId, start_node_id: branch.id, relations: ["contains"],
+      direction: spec.direction, max_depth: spec.depth, node_limit: 50, edge_limit: 100,
+      cursor, node_types: spec.types,
+    });
+    const cursor = scope?.result?.next_cursor || null;
+    try {
+      return { pages: [await readPage(cursor)], replace: false };
+    } catch (error) {
+      if (!cursor || error.code !== "stale_cursor") throw error;
+    }
+
+    // Replay already loaded pages before replacing this scope with a current snapshot.
+    const pages = [];
+    let next = null;
+    do {
+      const page = await readPage(next);
+      pages.push(page);
+      next = page.next_cursor;
+    } while (next && pages.length <= scope.pageCount && isCurrent());
+    return { pages, replace: true };
+  }
+
   async function loadStructure(reset, isCurrent) {
     const nodeId = state.selectedNodeId;
     let branch = state.structureBranches.get(nodeId);
@@ -1640,19 +1668,14 @@
     for (const spec of structureScopes(branch)) {
       const scope = branch.scopes.get(spec.key);
       if (scope && !scope.error && (reset || !scope.result?.next_cursor)) continue;
-      const cursor = scope?.result?.next_cursor;
-      requests.push({ spec, promise: postJson("/api/traverse", {
-        project_id: state.projectId, start_node_id: branch.id, relations: ["contains"],
-        direction: spec.direction, max_depth: spec.depth, node_limit: 50, edge_limit: 100,
-        cursor: cursor || null, node_types: spec.types,
-      }) });
+      requests.push({ spec, promise: readStructureScope(branch, spec, scope, isCurrent) });
     }
     const settled = await Promise.allSettled(requests.map(({ promise }) => promise));
     if (!isCurrent()) return;
     const ancestors = settled[requests.findIndex(({ spec }) => spec.key === "ancestors")];
     if (reset && state.graphData.nodes.size && !state.graphData.nodes.has(nodeId) && ancestors?.status === "fulfilled") {
       const connects = settled.some((item) => item.status === "fulfilled"
-        && item.value.nodes?.some((node) => state.graphData.nodes.has(node.node_id)));
+        && item.value.pages.some((page) => page.nodes?.some((node) => state.graphData.nodes.has(node.node_id))));
       if (!connects) {
         resetGraphData();
         state.structureBranches.set(branch.id, branch);
@@ -1670,9 +1693,17 @@
         continue;
       }
       scope.error = false;
-      scope.result = result.value;
-      for (const node of result.value.nodes || []) scope.nodes.set(node.node_id, node);
-      for (const edge of result.value.edges || []) scope.edges.set(edge.edge_id, edge);
+      const { pages, replace } = result.value;
+      if (replace) {
+        scope.nodes.clear();
+        scope.edges.clear();
+      }
+      scope.pageCount = (replace ? 0 : scope.pageCount || 0) + pages.length;
+      for (const page of pages) {
+        scope.result = page;
+        for (const node of page.nodes || []) scope.nodes.set(node.node_id, node);
+        for (const edge of page.edges || []) scope.edges.set(edge.edge_id, edge);
+      }
     }
     mergeStructureBranches();
     if (!state.flatMode) renderGraph({ preservePreview: state.structurePositions.size > 0 });
@@ -1997,30 +2028,129 @@
     return { nodeMap, positions, width, height, leftDepth };
   }
 
-  function structureLayout(nodes, edges, viewportWidth, roleMap) {
-    const spacing = GRAPH_SPACING[state.graphSpacing] || GRAPH_SPACING.roomy;
-    const step = GRAPH_CARD_WIDTH + spacing.horizontal;
-    const saved = state.structurePositions;
-    if (!saved.size) {
-      const initial = graphLayout(nodes, edges, "structure", viewportWidth, roleMap);
-      for (const [id, { x, y }] of initial.positions) {
-        saved.set(id, { column: Math.round((x - GRAPH_MARGIN) / step) - initial.leftDepth, y });
+  function structureFocus(nodes, edges) {
+    const children = new Map();
+    const hasParent = new Set();
+    for (const edge of edges) {
+      if (edge.relation !== "contains") continue;
+      if (!children.has(edge.source_id)) children.set(edge.source_id, []);
+      children.get(edge.source_id).push(edge.target_id);
+      hasParent.add(edge.target_id);
+    }
+    const depth = new Map([[state.selectedNodeId, 0]]);
+    const queue = [state.selectedNodeId];
+    for (let index = 0; index < queue.length; index += 1) {
+      const id = queue[index];
+      for (const child of children.get(id) || []) {
+        if (depth.has(child)) continue;
+        depth.set(child, depth.get(id) + 1);
+        queue.push(child);
       }
-      return initial;
+    }
+    const backgroundLeaves = new Set(nodes.filter(({ node_id: id, path }) => !depth.has(id)
+      && !children.has(id) && hasParent.has(id) && (!state.sourcePath || path !== state.sourcePath))
+      .map((node) => node.node_id));
+    const hideBackground = backgroundLeaves.size > MAX_BACKGROUND_LEAVES;
+    return {
+      depth,
+      nodes: nodes.filter(({ node_id: id }) => (depth.get(id) ?? 0) <= state.graphDepth
+        && !(hideBackground && backgroundLeaves.has(id))),
+      hiddenBackground: hideBackground ? backgroundLeaves.size : 0,
+    };
+  }
+
+  function placeStructureGroups(slots, column, saved, order, neighbors, gap, focusDepth) {
+    const groups = new Map();
+    for (const slot of slots) {
+      const { id } = slot;
+      const parents = (neighbors.get(id) || []).filter(({ id, offset }) =>
+        offset === -1 && saved.get(id)?.column === column - 1).map(({ id }) => id);
+      const position = saved.get(id);
+      const oldParent = position.parentId;
+      const parentId = parents.includes(oldParent) ? oldParent
+        : parents.sort((a, b) => order.get(a) - order.get(b))[0];
+      if (!oldParent || saved.has(oldParent)) position.parentId = parentId;
+      const key = parentId || id;
+      if (!groups.has(key)) groups.set(key, { parentId, items: [] });
+      groups.get(key).items.push(slot);
     }
 
-    const nodeMap = new Map(nodes.map((node) => [node.node_id, node]));
+    const ordered = [...groups.values()];
+    for (const group of ordered) {
+      group.items.sort((a, b) => order.get(a.id) - order.get(b.id));
+      group.height = group.items.reduce((sum, slot) => sum + slot.height, 0)
+        + (group.items.length - 1) * gap;
+      const first = group.items[0];
+      const parent = saved.get(group.parentId);
+      group.order = parent?.y ?? saved.get(first.id).y;
+      group.focused = focusDepth.has(group.parentId) && group.items.some(({ id }) => focusDepth.has(id));
+      group.top = parent ? parent.y - group.height / 2 : first.top;
+    }
+    ordered.sort((a, b) => a.order - b.order);
+
+    const occupied = [];
+    const placeGroup = (group, upwards = false) => {
+      let start = group.top;
+      for (const slot of upwards ? [...occupied].reverse() : occupied) {
+        if (start + group.height + gap <= slot.top) {
+          if (!upwards) break;
+        } else if (start >= slot.bottom + gap) {
+          if (upwards) break;
+        } else {
+          start = upwards ? slot.top - gap - group.height : slot.bottom + gap;
+        }
+      }
+      occupied.push({ top: start, bottom: start + group.height });
+      occupied.sort((a, b) => a.top - b.top);
+      let top = start;
+      for (const slot of group.items) {
+        slot.top = top;
+        slot.bottom = top + slot.height;
+        saved.get(slot.id).y = top + slot.height / 2;
+        top = slot.bottom + gap;
+      }
+    };
+
+    const firstFocus = ordered.find((group) => group.focused);
+    for (const group of ordered.filter((group) => group.focused)) placeGroup(group);
+    const passive = ordered.filter((group) => !group.focused);
+    const above = (group) => firstFocus && group.order < firstFocus.order;
+    for (const group of passive.filter(above).reverse()) placeGroup(group, true);
+    for (const group of passive.filter((group) => !above(group))) placeGroup(group);
+    slots.sort((a, b) => a.top - b.top);
+  }
+
+  function structureLayout(nodes, edges, viewportWidth, roleMap, anchor) {
+    const spacing = GRAPH_SPACING[state.graphSpacing] || GRAPH_SPACING.roomy;
+    const step = GRAPH_CARD_WIDTH + spacing.horizontal;
+    const cached = state.structurePositions;
+    const focus = structureFocus(nodes, edges);
+    const nodeMap = new Map(focus.nodes.map((node) => [node.node_id, node]));
+    if (!cached.size) {
+      const visibleEdges = edges.filter((edge) => nodeMap.has(edge.source_id) && nodeMap.has(edge.target_id));
+      const initial = graphLayout(focus.nodes, visibleEdges, "structure", viewportWidth, roleMap);
+      for (const [id, { x, y }] of initial.positions) {
+        cached.set(id, { column: Math.round((x - GRAPH_MARGIN) / step) - initial.leftDepth, y });
+      }
+    }
+
     if (!nodeMap.has(state.selectedNodeId)) {
       nodeMap.set(state.selectedNodeId, { ...state.selectedNode, node_id: state.selectedNodeId });
     }
-    for (const id of saved.keys()) {
-      if (!nodeMap.has(id)) saved.delete(id);
-    }
+    // Keep the first-seen order and shared-node placement through temporary hiding.
+    const order = new Map([...cached.keys()].map((id, index) => [id, index]));
+    const newNodes = [...nodeMap.values()].filter((node) => !order.has(node.node_id));
+    newNodes.sort((a, b) => (a.name || "").localeCompare(b.name || "", "zh-CN")
+      || a.node_id.localeCompare(b.node_id));
+    for (const node of newNodes) order.set(node.node_id, order.size);
+    const previous = new Map([...cached].filter(([id]) => nodeMap.has(id)));
+    const saved = new Map();
+    const focusColumn = previous.get(state.selectedNodeId)?.column ?? 0;
     const columns = new Map();
     const place = (id, column, preferredY, keepOrder = false) => {
       const height = estimateCardHeight(nodeMap.get(id), roleMap);
       const occupied = columns.get(column) || [];
-      let top = Math.max(36, preferredY - height / 2);
+      let top = preferredY - height / 2;
       let index = keepOrder ? occupied.length : 0;
       if (index) top = Math.max(top, occupied[index - 1].bottom + spacing.vertical);
       while (index < occupied.length) {
@@ -2029,12 +2159,12 @@
         top = Math.max(top, slot.bottom + spacing.vertical);
         index += 1;
       }
-      occupied.splice(index, 0, { top, bottom: top + height });
+      occupied.splice(index, 0, { id, height, top, bottom: top + height });
       columns.set(column, occupied);
-      saved.set(id, { column, y: top + height / 2 });
+      saved.set(id, { ...previous.get(id), column, y: top + height / 2 });
     };
-    for (const [id, { column, y }] of [...saved.entries()].sort((a, b) => a[1].y - b[1].y)) {
-      place(id, column, y, true);
+    for (const [id, { column, y }] of [...previous].sort((a, b) => a[1].y - b[1].y)) {
+      place(id, column, y + (anchor?.id === id ? anchor.shift : 0), true);
     }
 
     const neighbors = new Map();
@@ -2052,27 +2182,40 @@
       const { column, y } = saved.get(currentId);
       for (const { id, offset } of neighbors.get(currentId) || []) {
         if (saved.has(id)) continue;
-        place(id, column + offset, y);
+        const depth = focus.depth.get(id);
+        place(id, depth === undefined ? column + offset : focusColumn + depth, y);
         next.push(id);
       }
     }
-    const focus = saved.get(state.selectedNodeId) || { column: 0, y: 195 };
+    const focusY = saved.get(state.selectedNodeId)?.y ?? 195;
     for (const id of nodeMap.keys()) {
-      if (!saved.has(id)) place(id, focus.column + 1, focus.y);
+      if (!saved.has(id)) place(id, focusColumn + (focus.depth.get(id) ?? 1), focusY);
     }
     let leftDepth = 0;
     let rightDepth = 0;
     let height = 390;
-    for (const [column, slots] of columns) {
+    let topInset = 0;
+    let anchorDelta = 0;
+    for (const [column, slots] of [...columns].sort((a, b) => a[0] - b[0])) {
+      const selectedBefore = saved.get(state.selectedNodeId)?.y;
+      if (column > focusColumn || slots.some(({ id }) => !previous.has(id))) {
+        placeStructureGroups(slots, column, saved, order, neighbors, spacing.vertical, focus.depth);
+        anchorDelta += (saved.get(state.selectedNodeId)?.y ?? 0) - (selectedBefore ?? 0);
+      }
+      topInset = Math.max(topInset, 36 - slots[0].top);
       leftDepth = Math.max(leftDepth, -column);
       rightDepth = Math.max(rightDepth, column);
       height = Math.max(height, slots[slots.length - 1].bottom + 36);
+    }
+    for (const id of order.keys()) {
+      if (saved.has(id)) cached.set(id, saved.get(id));
     }
     const positions = new Map([...saved].map(([id, { column, y }]) => [
       id, { x: GRAPH_MARGIN + (leftDepth + column) * step, y },
     ]));
     const width = Math.max(viewportWidth, GRAPH_MARGIN * 2 + (leftDepth + rightDepth) * step);
-    return { nodeMap, positions, width, height, leftDepth };
+    return { nodeMap, positions, width, height: height + topInset, leftDepth, topInset, anchorDelta,
+      hiddenBackground: focus.hiddenBackground };
   }
 
   function updateGraphCardSelection() {
@@ -2214,7 +2357,7 @@
     defs.append(marker);
   }
 
-  function renderGraph({ preservePreview = false } = {}) {
+  function renderGraph({ preservePreview = false, anchor } = {}) {
     if (!preservePreview) closeCardFilePreview();
     const nodesHost = $("graph-nodes");
     const svg = $("graph-links");
@@ -2240,11 +2383,11 @@
     });
     const continuingStructure = mode === "structure" && state.structurePositions.size > 0;
     const layout = mode === "structure"
-      ? structureLayout(nodes, edges, viewportWidth, edgeRoleMap)
+      ? structureLayout(nodes, edges, viewportWidth, edgeRoleMap, anchor)
       : graphLayout(nodes, edges, mode, viewportWidth, edgeRoleMap);
     const marginX = Math.ceil(viewportWidth * 0.2);
     const baseHeight = Math.max(layout.height, graphStage.clientHeight);
-    const marginY = Math.ceil(graphStage.clientHeight * 0.2);
+    const marginY = Math.ceil(graphStage.clientHeight * 0.2) + (layout.topInset || 0);
     const width = Math.ceil(layout.width * 1.4);
     const height = Math.ceil(baseHeight * 1.4);
     for (const position of layout.positions.values()) {
@@ -2375,12 +2518,18 @@
     } else {
       message = `当前范围完整（${rangeLabel}）· ${displayedNodes} 节点 / ${displayedEdges} 边 · 数据库共 ${databaseEdgeCount ?? "—"} 条语义关系。`;
     }
+    if (mode === "structure" && layout.positions.size < displayedNodes) {
+      message += ` 画布显示 ${layout.positions.size} / ${displayedNodes} 个已载入节点。`;
+    }
+    if (layout.hiddenBackground) {
+      message += ` 暂收起 ${layout.hiddenBackground} 个非焦点叶节点，可选中对应父节点查看。`;
+    }
     completeness.textContent = message;
     $("graph-status").classList.toggle("is-warning", truncated || failedScopes.length > 0);
     more.hidden = !hasMore && failedScopes.length === 0;
     if (!state.flatMode && oldOrigin) {
       graphStage.scrollLeft = oldScroll.left + origin.x - oldOrigin.x;
-      graphStage.scrollTop = oldScroll.top + origin.y - oldOrigin.y;
+      graphStage.scrollTop = oldScroll.top + origin.y - oldOrigin.y + (layout.anchorDelta || 0);
     }
     if (!state.flatMode && state.graphFocusPending) {
       const selectedPosition = layout.positions.get(state.selectedNodeId);
@@ -3144,14 +3293,14 @@
       $("graph-edit-dialog").close();
       state.graphEdit = null;
       showToast("语义图变更已提交。");
-      await refreshGraphAfterEdit(edit);
+      await refreshGraphAfterEdit(edit, response);
     } catch (error) {
       if (edit !== state.graphEdit) return;
       if (error?.payload?.committed === true) {
         $("graph-edit-dialog").close();
         state.graphEdit = null;
         showToast("变更已提交，但回执超出显示上限；当前视图已刷新。");
-        await refreshGraphAfterEdit(edit);
+        await refreshGraphAfterEdit(edit, plan);
         return;
       }
       edit.plan = null;
@@ -3161,8 +3310,67 @@
     }
   }
 
-  async function refreshGraphAfterEdit(edit) {
+  async function refreshStructureSummary(projectId, nodeId, summary) {
+    const updateSummary = (nodes) => {
+      const node = nodes.get(nodeId);
+      if (node) node.summary = summary;
+    };
+    for (const branch of state.structureBranches.values()) {
+      for (const scope of branch.scopes.values()) updateSummary(scope.nodes);
+    }
+    for (const branch of state.treeCache.values()) updateSummary(branch.nodes);
+    for (const row of $("concept-tree").querySelectorAll("li[data-node-id]")) {
+      if (row.treeNode?.id === nodeId) row.treeNode.summary = summary;
+    }
+    updateSummary(state.graphData.nodes);
+    updateSummary(state.flatData.nodes);
+
+    state.selectedNode.summary = summary;
+    if (state.context?.node?.id === nodeId) {
+      state.context.node.summary = summary;
+      state.context.node_freshness = null;
+    }
+    $("node-summary").textContent = summary || "此概念尚无摘要。";
+
+    const stage = $("graph-stage");
+    const card = $("graph-nodes").querySelector(`[data-graph-node-id="${CSS.escape(nodeId)}"]`);
+    const viewport = stage.getBoundingClientRect();
+    const before = card?.getBoundingClientRect();
+    const visible = before && before.bottom > viewport.top && before.top < viewport.bottom
+      && before.right > viewport.left && before.left < viewport.right;
+    let anchor;
+    if (visible) {
+      // Measure the new card at its current position so growth can start from its top.
+      updateGraphCard(card, { ...card.graphNode, summary }, {
+        x: parseFloat(card.style.left), y: parseFloat(card.style.top),
+      }, true, new Map());
+      anchor = { id: nodeId, shift: (card.getBoundingClientRect().height - before.height) / 2 };
+    }
+    state.graphSequence += 1;
+    state.graphFocusPending = false;
+    renderGraph({ preservePreview: true, anchor });
+    if (visible) stage.scrollTop += card.getBoundingClientRect().top - before.top;
+
+    await Promise.all([
+      refreshProjectSummary(projectId).catch(() => {}),
+      loadContext().catch(() => {
+        if (projectId !== state.projectId || nodeId !== state.selectedNodeId) return;
+        renderInspector();
+        showToast("摘要已保存，检查器详情读取失败。可重新选择节点读取。", true);
+      }),
+      loadMappings(true),
+    ]);
+  }
+
+  async function refreshGraphAfterEdit(edit, receipt) {
     const projectId = edit.projectId;
+    const change = edit.changes?.[0];
+    if (state.graphMode === "structure" && !state.flatMode && change?.op === "patch_node"
+        && change.id === state.selectedNodeId && Object.keys(change.fields).length === 1
+        && Object.hasOwn(change.fields, "summary")) {
+      const summary = receipt.changes_preview?.[0]?.after?.summary ?? change.fields.summary;
+      return refreshStructureSummary(projectId, change.id, summary);
+    }
     const oldSelected = state.selectedNode;
     const deletedCurrent = edit.operation === "delete_node" && edit.entity?.id === state.selectedNodeId;
     const selected = deletedCurrent
@@ -3584,6 +3792,101 @@
     if (sequence === state.aiSearchSequence) $("ai-search-status").textContent = `${aiSearchDomains[target]} · ${terms.length} 个词组的并集已返回；各项结果与边界见下方。`;
   }
 
+  function showTermsDetail(term, projectId) {
+    const detail = $("terms-detail");
+    detail.replaceChildren(el("h3", "", term.name));
+    const meta = [term.kind === "node" ? "语义节点" : "独立术语", term.scope].filter(Boolean);
+    detail.append(el("div", "ai-search-match", meta.join(" · ")),
+      el("p", "node-summary", term.definition || "该节点暂无摘要。"));
+    if (term.aliases.length) detail.append(el("p", "node-summary", `别名 ${term.aliases.join("、")}`));
+    if (term.matches.length) {
+      const hits = [...new Set(term.matches.map((match) => `${match.query} → ${match.value}`))];
+      detail.append(el("p", "node-summary", `命中 ${hits.join("、")}`));
+    }
+    for (const other of term.confusable_with || []) {
+      detail.append(el("p", "node-summary", `易混淆 · ${other.name}\n${other.definition}`));
+    }
+    if (term.source.path) {
+      detail.append(makeButton(`来源 · ${term.source.path}`, "text-button", async () => {
+        if (projectId !== state.projectId) return;
+        $("terms-dialog").close();
+        revealPane("inspector");
+        await openSource(term.source.path, {});
+      }));
+    }
+    for (const node of term.nodes) {
+      if (node.missing) {
+        detail.append(el("p", "node-summary", `关联节点暂不可用 · ${node.id}`));
+        continue;
+      }
+      detail.append(makeButton(`打开节点 · ${node.name}`, "text-button", async () => {
+        if (projectId !== state.projectId) return;
+        $("terms-dialog").close();
+        revealPane("inspector");
+        if (node.type === "File" && node.path) await openSource(node.path, {});
+        else await selectNode(node);
+      }));
+    }
+  }
+
+  async function loadTerms(offset = 0, query = $("terms-query").value.trim()) {
+    const projectId = state.projectId;
+    const sequence = ++state.termsSequence;
+    const status = $("terms-status");
+    const results = $("terms-results");
+    const more = $("terms-more");
+    more.hidden = true;
+    if (!offset) {
+      results.replaceChildren();
+      $("terms-detail").replaceChildren();
+    }
+    status.textContent = "正在读取术语…";
+    try {
+      const response = await postJson("/api/terms", {
+        project_id: projectId, query, offset, node_id: state.termsNodeId,
+      });
+      if (sequence !== state.termsSequence || projectId !== state.projectId || !$("terms-dialog").open) return;
+      const notes = [];
+      if (state.termsNodeId) notes.push(`关联节点 · ${state.selectedNode?.name || state.termsNodeId}`);
+      notes.push(response.total ? `${response.total} 个候选` : "当前范围没有命中术语。");
+      if (response.ambiguous) notes.push("有多个精确候选，请按定义和作用范围区分。");
+      if (response.glossary_diagnostic) notes.push(response.glossary_diagnostic.message);
+      else if (!response.glossary && !query && !state.termsNodeId) notes.push("此项目未配置术语表，可输入节点名或别名查询。");
+      if (response.reason === "output_budget") notes.push("当前页受输出上限限制。");
+      status.textContent = notes.join(" ");
+      for (const term of response.results) {
+        const button = makeButton(term.name, "terms-result text-button", () => {
+          for (const item of results.querySelectorAll("button")) item.setAttribute("aria-pressed", String(item === button));
+          showTermsDetail(term, projectId);
+        }, { "aria-pressed": "false" });
+        if (term.scope) button.append(el("small", "ai-search-match", term.scope));
+        if (term.kind === "node") button.append(el("small", "ai-search-match", "节点"));
+        results.append(button);
+      }
+      more.hidden = response.next_offset === null;
+      more.onclick = () => void loadTerms(response.next_offset, query);
+      if (!offset && results.firstElementChild) {
+        if (!query || response.total === 1) results.firstElementChild.click();
+        else $("terms-detail").append(el("p", "node-summary", "选择候选查看定义和来源。"));
+      }
+    } catch (error) {
+      if (sequence === state.termsSequence && projectId === state.projectId && $("terms-dialog").open) {
+        status.textContent = friendlyError(error);
+      }
+    }
+  }
+
+  function openTerms(nodeId = null) {
+    if (!state.projectId) return;
+    closeCardFilePreview();
+    state.termsNodeId = nodeId;
+    $("terms-all").hidden = nodeId === null;
+    $("terms-query").value = "";
+    if (!$("terms-dialog").open) $("terms-dialog").showModal();
+    $("terms-query").focus();
+    void loadTerms();
+  }
+
   function bindEvents() {
     ensureCardPreviewHost();
     bindGraphPanning();
@@ -3620,6 +3923,12 @@
       state.graphEditTargetSequence += 1;
       state.graphEdit = null;
     });
+    $("terms-open").addEventListener("click", () => openTerms());
+    $("node-terms-open").addEventListener("click", () => openTerms(state.selectedNodeId));
+    $("terms-all").addEventListener("click", () => openTerms());
+    $("terms-close").addEventListener("click", () => $("terms-dialog").close());
+    $("terms-dialog").addEventListener("close", () => { state.termsSequence += 1; });
+    $("terms-form").addEventListener("submit", (event) => { event.preventDefault(); void loadTerms(); });
     $("ai-search-open").addEventListener("click", () => {
       closeCardFilePreview();
       $("ai-search-project").textContent = `${projectDisplayName(state.project)} · ID ${state.projectId}`;
@@ -3767,7 +4076,7 @@
       }
     });
     document.addEventListener("keydown", (event) => {
-      if ($("ai-search-dialog").open || $("changes-dialog").open) return;
+      if ($("ai-search-dialog").open || $("changes-dialog").open || $("terms-dialog").open) return;
       if (event.key === "Escape" && state.activeCardPreview) {
         event.preventDefault();
         closeCardFilePreview({ restoreFocus: true });

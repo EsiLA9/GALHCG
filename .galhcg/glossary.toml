@@ -1,0 +1,36 @@
+schema_version = 1
+
+[[terms]]
+id = "manifest-refresh"
+name = "刷新文件清单"
+aliases = ["刷新", "扫描文件", "refresh"]
+definition = "重新扫描项目文件，更新索引内的清单。操作对象是项目或目录。"
+scope = "文件索引"
+node_ids = ["module:project-index", "module:sqlite-store"]
+confusable_with = ["evidence-verify"]
+
+[[terms]]
+id = "evidence-verify"
+name = "重新核验依据"
+aliases = ["核验", "复核依据"]
+definition = "检查节点或边所引用的依据文件，并保存一次 freshness 观察。检查范围由该节点或边的 Evidence 决定。"
+scope = "语义图维护"
+node_ids = ["module:file-versioning"]
+confusable_with = ["manifest-refresh"]
+
+[[terms]]
+id = "map-revision"
+name = "地图修订"
+aliases = ["修订", "revision"]
+definition = "语义图的修订，用于检查编辑计划和遍历续页是否仍有效。"
+scope = "语义图编辑"
+confusable_with = ["source-version"]
+
+[[terms]]
+id = "source-version"
+name = "文件内容版本"
+aliases = ["修订", "版本令牌", "version_token"]
+definition = "读取当前文件时获得的内容版本凭据，用于绑定和验证 Evidence。"
+scope = "源码与依据"
+node_ids = ["module:file-versioning"]
+confusable_with = ["map-revision"]

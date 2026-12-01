@@ -83,6 +83,14 @@ source 的 scope_name 不能与 directory/include/exclude 同传，不支持 pat
 
 资源是否被加载由客户端决定，核心流程不依赖自动加载或 Prompts。客户端不支持资源时直接使用工具 project_info、lookup、grep 和 context。当前实现以安装的 MCP SDK 2.2.0 验证 legacy 和 auto stdio 连接；客户端升级/重连后才能发现新增工具。项目不依赖 roots 或 sampling 确定当前项目。
 
+## 项目术语表原型
+
+审阅台选定项目后，工具栏「术语表」浏览独立术语，并可按标准名或别名检索。名称或 Alias 来自已有图节点时，结果显示节点摘要并可打开该节点。节点检查器里的「关联术语」显示引用该节点的独立术语。
+
+项目作者可以在项目元信息中设置 `glossary`。术语原型从该路径读取 UTF-8 TOML，示例见 [GALHCG 术语表](../.galhcg/glossary.toml)。每条 `[[terms]]` 需要 `id`、`name` 和 `definition`。可填写 `aliases`、`scope`、`node_ids` 和 `confusable_with`。后两个字段分别接受同项目节点 ID 和同文件术语 ID。节点链接已失效时显示原 ID，修改术语文件后重新查找即可看到更新。旧格式 glossary 仍可显式读取原文。
+
+术语表最多 200 条，文件上限为 64 KiB，每个列表字段最多 8 项。独立术语在 TOML 中维护，节点名称及 Alias 通过既有图编辑入口维护。工具栏的术语页与 [MCP 术语查询](mcp-progressive-interface.md#术语查询与意图消歧) 共用查询逻辑。
+
 ## 后续方案
 
 固定项目实例与关联正文聚合暂缓开发。当前仍使用显式项目选择，并组合 source/context/map_view 追踪实际文件。

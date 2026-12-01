@@ -256,7 +256,7 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
     def graph_search(
         project_id: _ProjectIdInput,
         query: QueryInput,
-        target: Literal['graph', 'path', 'source'] = 'graph',
+        target: Literal['graph', 'path', 'source', 'terms'] = 'graph',
         limit: Annotated[int, Field(ge=1, le=100)] | None = None,
         offset: Annotated[int, Field(ge=0)] = 0,
         directory: PathInput = '',
@@ -268,7 +268,7 @@ def register_progressive_tools(server, index, select_project, sync_runtime_proje
         context_lines: Annotated[int, Field(ge=0, le=5)] = 0,
         scope_name: Annotated[str, Field(min_length=1, max_length=64)] | None = None,
     ) -> CallToolResult:
-        """找实体：query 为字符串或最多 8 个词组的列表，服务端按并集去重排序并以 matched_queries 标注命中来源；路径和源码域显式选择，不自动回退。"""
+        """找实体：query 为字符串或最多 8 个词组的列表，服务端按并集去重排序并以 matched_queries 标注命中来源；显式选择 path、source 或 terms；terms 查术语、节点 Alias 和易混淆项，只返回候选。"""
         error = selected(project_id)
         if error:
             return _json_result(error)

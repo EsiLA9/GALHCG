@@ -1,0 +1,7 @@
+{
+  "name": "galhcg",
+  "private": true,
+  "scripts": {
+    "dev": "node dev.cjs"
+  }
+}
