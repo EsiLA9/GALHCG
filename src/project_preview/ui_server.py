@@ -85,7 +85,9 @@ def _safe_open_file(
 
 
 def _handler_type(
-    index: ProjectIndex, session_token: str, editor_command: list[str] | None, *, dev: bool = False
+    index: ProjectIndex | None, session_token: str, editor_command: list[str] | None, *, dev: bool = False,
+    page_name: str = "index.html", assets: set[str] = STATIC_FILES, dispatch=None,
+    request_bytes: int = MAX_REQUEST_BYTES,
 ) -> type[BaseHTTPRequestHandler]:
     class LocalUIHandler(BaseHTTPRequestHandler):
         server_version = "ProjectPreviewUI/1"
@@ -130,12 +132,12 @@ def _handler_type(
             except ValueError:
                 self._send_json({"ok": False, "error": "invalid_request", "message": "Content-Length 无效。"}, 400)
                 return None
-            if length < 0 or length > MAX_REQUEST_BYTES:
+            if length < 0 or length > request_bytes:
                 self._send_json({"ok": False, "error": "request_too_large", "message": "请求超过本地界面输入上限。"}, 413)
                 return None
             try:
                 value = json.loads(self.rfile.read(length) if length else b"{}")
-            except (UnicodeDecodeError, json.JSONDecodeError):
+            except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError):
                 self._send_json({"ok": False, "error": "invalid_json", "message": "请求 JSON 格式无效。"}, 400)
                 return None
             if not isinstance(value, dict):
@@ -155,7 +157,7 @@ def _handler_type(
             if parsed.path == "/":
                 dev_version = _dev_asset_version() if dev else None
                 try:
-                    page = files("project_preview").joinpath("static", "index.html").read_text(encoding="utf-8")
+                    page = files("project_preview").joinpath("static", page_name).read_text(encoding="utf-8")
                 except OSError:
                     self._send_json({"ok": False, "error": "ui_unavailable", "message": "前端静态资源未安装。"}, 500)
                     return
@@ -167,7 +169,7 @@ def _handler_type(
                 return
             if parsed.path.startswith("/assets/"):
                 name = parsed.path.removeprefix("/assets/")
-                if name not in STATIC_FILES and not (dev and name == "dev-reload.js"):
+                if name not in assets and not (dev and name == "dev-reload.js"):
                     self._send_json({"ok": False, "error": "not_found", "message": "资源不存在。"}, 404)
                     return
                 try:
@@ -178,7 +180,7 @@ def _handler_type(
                 content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
                 self._send_bytes(body, f"{content_type}; charset=utf-8")
                 return
-            if parsed.path == "/api/status":
+            if parsed.path == "/api/status" and index is not None:
                 query = parse_qs(parsed.query)
                 try:
                     limit = int(query.get("limit", ["50"])[0])
@@ -207,8 +209,10 @@ def _handler_type(
                 return
             path = urlsplit(self.path).path
             try:
-                result = self._dispatch(path, body)
-                self._send_json(_redact_version_tokens(result))
+                if dispatch is None:
+                    self._send_json(_redact_version_tokens(self._dispatch(path, body)))
+                else:
+                    self._send_json(dispatch(path, body))
             except Exception as exc:  # Keep internal paths and stack details out of HTTP responses.
                 logger.exception("Local UI request failed: %s", path)
                 self._send_json({"ok": False, "error": "internal_error", "message": "本地查询失败，请检查服务终端诊断。"}, 500)
@@ -355,10 +359,14 @@ def serve_local_ui(
     editor_command = shlex.split(editor_value) if editor_value else None
     token = os.urandom(32).hex()
     handler = _handler_type(index, token, editor_command, dev=dev)
+    serve_handler(handler, index.store.path, port=port, open_browser=open_browser)
+
+
+def serve_handler(handler, database, *, port: int = 0, open_browser: bool = True) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     server.daemon_threads = True
     url = f"http://127.0.0.1:{server.server_port}/"
-    logger.info("Data directory: %s", index.store.path)
+    logger.info("Data directory: %s", database)
     logger.info("Local semantic review UI is available at %s", url)
     logger.info("You can also open http://localhost:%s/", server.server_port)
     if open_browser:

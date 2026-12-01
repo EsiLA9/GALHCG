@@ -32,6 +32,11 @@
 !/src/project_preview/static/app.js
 !/src/project_preview/static/dev-reload.js
 !/src/project_preview/static/index.html
+!/src/project_preview/static/codegraph.html
+!/src/project_preview/static/codegraph.css
+!/src/project_preview/static/codegraph-workspace.js
+!/src/project_preview/static/graph-view.js
+!/src/project_preview/static/source-view.js
 
 !/tests/
 /tests/*
@@ -67,6 +72,7 @@
 !/verification/accept_stage1.py
 !/verification/evaluate_progressive_interface.py
 !/verification/progressive_fixture.py
+!/verification/codegraph-browser.cjs
 
 # Unified CodeGraph reference contracts and fixed acceptance inputs.
 !/GALHCG-Unified-CodeGraph-Tasks/

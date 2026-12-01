@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -17,6 +18,10 @@ def main() -> int:
     parser.add_argument("--allow-root", action="append", type=Path, default=[])
     groups = parser.add_subparsers(dest="command")
     groups.add_parser("stdio")
+    ui = groups.add_parser("ui")
+    ui.add_argument("--port", type=int, default=0)
+    ui.add_argument("--no-browser", action="store_true")
+    ui.add_argument("--dev", action="store_true")
     project = groups.add_parser("project")
     commands = project.add_subparsers(dest="action", required=True)
     add = commands.add_parser("add")
@@ -40,6 +45,12 @@ def main() -> int:
             if paths_overlap(canonical_workspace_root(args.root), args.data_dir.resolve()):
                 raise CodeGraphError("invalid_input", "项目根与数据目录重叠。")
         projects = Projects(Store(args.data_dir), allowed_roots=args.allow_root)
+        if args.command == "ui":
+            from .ui import serve_ui
+
+            logging.basicConfig(level=logging.INFO)
+            serve_ui(projects, port=args.port, open_browser=not args.no_browser, dev=args.dev)
+            return 0
         if args.command != "project":
             from .server import run_stdio
 
@@ -57,7 +68,7 @@ def main() -> int:
             result = projects.list()
     except (CodeGraphError, RegistrationError) as exc:
         parser.error(f"{exc.code}: {exc}")
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=True))
     return 0

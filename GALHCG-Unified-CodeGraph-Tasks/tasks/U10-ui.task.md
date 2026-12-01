@@ -22,6 +22,10 @@
 
 ## 3. Step 1 · 浏览与人机词汇同源
 
+**施工记录（2026-12-01）**：新版审阅台由 `python -m project_preview.codegraph.cli --data-dir <临时目录> ui` 启动。沿用现有 Host、Origin、会话令牌和静态资源门槛。浏览通过共享 `protocol.invoke()` 访问 project/search/inspect/read。保留原布局的四个稳定宿主和视觉样式。工作区协调项目及请求，目录节点、画布和源码阅读分别按自己的区域更新。
+
+Edge 真实浏览器验证同级分支展开、检查与聚焦分离、宿主和画布位置保持、从别名返回「保存」的两个候选、读取第 3500 行定位及跨项目迟到响应隔离。HTTP 自动检查覆盖来源与会话拒绝及共享查询结果。
+
 1. UI `/api/project/search/inspect/read/health/edit` 统一消费 spec03 的服务函数；保留 Origin 检查、localhost 绑定、允许根安全。禁止 UI 直接 SQL。项目列表/管理可调用最小登记接口；保留 npm run dev 开发启动，无知识监控。
 2. 左栏展开只取 children 页，折叠不请求后代；根列表仅顶层 Module 摘要，直接子节点按真实 `has_children` 展开；单击概念只改变选中和右栏，保留调查中心与画布。展开和收起只改目标分支，保留当前检查对象。显式聚焦才切换调查中心与检查对象。局部图以调查中心、父/子及横向直接邻居为范围，不默认布局全仓；边方向及 note 可见，超出页显式“更多”。邻居双向点击使用正式 name，不需要 node_id。
 3. 搜索使用 `/api/search`，全部模式 `match=all`，术语速查 `match=names`。候选列表含 name、parent、summary、命中的词、alias_note。若 `ambiguous_terms` 非空显示每词 N 个准确候选；不自动选第一。点击候选、点击卡片 alias 重新搜索、点击邻居均访问同一个节点检查器。没有独立 term card、glossary 源、关联术语回查或 `/api/terms`。无查询词时提示输入，继续允许项目树浏览。

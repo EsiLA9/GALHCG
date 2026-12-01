@@ -1,0 +1,17 @@
+.codegraph-canvas { position: relative; min-width: 100%; min-height: 100%; }
+.codegraph-canvas .graph-nodes { position: absolute; inset: 0; }
+.codegraph-canvas .graph-card { width: 220px; height: 96px; overflow: hidden; transform: none; text-align: left; }
+.codegraph-entry small { white-space: pre-line; }
+.codegraph-canvas .graph-card-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.codegraph-canvas #codegraph-arrow path { stroke: currentColor; }
+.codegraph-canvas .related-edge { stroke-dasharray: 2 4; }
+.codegraph-entry { display: grid; gap: 4px; width: 100%; margin: 3px 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.codegraph-entry:hover { background: var(--mineral-wash); }
+.codegraph-entry small { color: var(--muted); line-height: 1.5; }
+.codegraph-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.codegraph-source-form label { display: grid; gap: 4px; margin-bottom: 6px; color: var(--muted); font-size: 11px; }
+.codegraph-source-form input, #search-match { width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--paper); }
+.codegraph-source-form input { font-family: var(--mono); }
+#search-match { width: auto; }
+#workspace-message { color: var(--rust); }
+#search-status { padding: 4px; }

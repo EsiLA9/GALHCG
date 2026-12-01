@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="local-ui-token" content="__LOCAL_UI_TOKEN__">
+    <title>语义审阅台 · GALHCG</title>
+    <link rel="stylesheet" href="/assets/app.css">
+    <link rel="stylesheet" href="/assets/codegraph.css">
+    <script type="module" src="/assets/codegraph-workspace.js"></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar" id="workbench-toolbar" data-density="compact" aria-label="审阅台工具栏">
+        <div class="ribbon">
+          <div class="ribbon-group" role="group" aria-label="项目">
+            <select id="project-select" aria-label="当前项目" disabled></select>
+            <span class="top-meta" id="project-meta"></span>
+            <button class="ribbon-tool" id="project-reload" type="button">重读项目</button>
+          </div>
+          <div class="ribbon-group" role="group" aria-label="工作区">
+            <button class="ribbon-tool" id="focus-selected" type="button" disabled>聚焦所选节点</button>
+            <button class="ribbon-tool" id="source-open" type="button" disabled>打开源码</button>
+            <div class="ribbon-tools" id="workspace-actions"></div>
+          </div>
+          <span id="workspace-message" class="top-meta" role="status"></span>
+        </div>
+      </header>
+      <main class="workspace" id="workspace">
+        <aside class="panel navigator" id="concept-navigator" aria-label="概念导航">
+          <div class="panel-heading nav-heading"><h2>概念目录</h2></div>
+          <form id="concept-search-form">
+            <div class="search-wrap">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <input id="concept-search" type="search" placeholder="搜索工程词汇…" aria-label="搜索工程词汇" autocomplete="off">
+            </div>
+            <div class="nav-subline">
+              <select id="search-match" aria-label="检索字段"><option value="all">全部</option><option value="names">名称与别名</option></select>
+              <button class="text-button" type="submit">搜索</button>
+              <button class="text-button" type="button" id="clear-search" hidden>返回目录</button>
+            </div>
+          </form>
+          <nav id="concept-tree" class="tree-scroll" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
+          <section id="search-results" class="tree-scroll" aria-label="检索结果" hidden>
+            <p id="search-status" class="tree-message" role="status"></p>
+            <div id="search-items"></div>
+            <button type="button" id="search-more" class="text-button" hidden>更多候选</button>
+          </section>
+        </aside>
+        <div class="pane-grip" id="navigator-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="概念目录宽度"></div>
+        <section class="panel map-panel" id="map-panel" aria-label="局部关系图">
+          <div class="map-toolbar">
+            <div class="map-title-group">
+              <h1 id="selected-title">项目结构</h1>
+              <p class="map-summary" id="selected-summary"></p>
+            </div>
+          </div>
+          <div class="graph-legend">
+            <span><i class="legend-line contains"></i>层级</span>
+            <span><i class="legend-line dependency"></i>依赖</span>
+            <span><i class="legend-line related"></i>相关</span>
+            <span><i class="legend-line mapping"></i>源码映射</span>
+          </div>
+          <div class="graph-scroll">
+            <div class="graph-stage" id="graph-stage" role="region" tabindex="0" aria-label="可平移的图形画布">
+              <div class="codegraph-canvas" id="graph-canvas">
+                <svg class="graph-links" id="graph-links" aria-hidden="true">
+                  <defs><marker id="codegraph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9"></path></marker></defs>
+                  <g id="graph-edges"></g>
+                </svg>
+                <div class="graph-nodes" id="graph-nodes"></div>
+              </div>
+            </div>
+          </div>
+          <div class="graph-status"><span id="graph-completeness"></span><span class="graph-pan-hint">拖动空白处平移</span></div>
+        </section>
+        <div class="pane-grip" id="inspector-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="检查器宽度"></div>
+        <aside class="panel inspector" id="node-inspector" aria-label="概念与文件检查器">
+          <div class="inspector-scroll" id="inspector-scroll">
+            <div class="inspector-empty" id="inspector-empty"><h2>检查器</h2><p>选择节点查看摘要、邻域和源码入口。</p></div>
+            <div id="concept-inspector" hidden></div>
+            <section class="source-inspector" id="source-inspector" aria-label="源码阅读" hidden>
+              <form id="source-form" class="codegraph-source-form">
+                <label>路径 <input name="path" required></label>
+                <label>定位词 <input name="symbol"></label>
+                <div class="source-actions">
+                  <button type="submit" class="quiet-button">读取</button>
+                  <button type="button" class="text-button" id="source-close">关闭</button>
+                </div>
+              </form>
+              <p class="section-hint" id="source-status" role="status"></p>
+              <div id="source-candidates"></div>
+              <div id="source-lines" class="source-lines" tabindex="0" hidden></div>
+              <button class="text-button" id="source-more" type="button" hidden>继续读取</button>
+            </section>
+          </div>
+        </aside>
+      </main>
+      <div id="workspace-dialogs"></div>
+    </div>
+  </body>
+</html>
