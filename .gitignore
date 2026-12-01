@@ -22,6 +22,10 @@
 !/src/project_preview/
 /src/project_preview/*
 !/src/project_preview/*.py
+!/src/project_preview/codegraph/
+/src/project_preview/codegraph/*
+!/src/project_preview/codegraph/*.py
+!/src/project_preview/codegraph/schema.sql
 !/src/project_preview/static/
 /src/project_preview/static/*
 !/src/project_preview/static/app.css
@@ -62,3 +66,16 @@
 !/verification/accept_stage1.py
 !/verification/evaluate_progressive_interface.py
 !/verification/progressive_fixture.py
+
+# Unified CodeGraph reference contracts and fixed acceptance inputs.
+!/GALHCG-Unified-CodeGraph-Tasks/
+/GALHCG-Unified-CodeGraph-Tasks/*
+!/GALHCG-Unified-CodeGraph-Tasks/README.md
+!/GALHCG-Unified-CodeGraph-Tasks/00-index.md
+!/GALHCG-Unified-CodeGraph-Tasks/spec/
+/GALHCG-Unified-CodeGraph-Tasks/spec/*
+!/GALHCG-Unified-CodeGraph-Tasks/spec/[0-9][0-9]-*.md
+!/GALHCG-Unified-CodeGraph-Tasks/tasks/
+/GALHCG-Unified-CodeGraph-Tasks/tasks/*
+!/GALHCG-Unified-CodeGraph-Tasks/tasks/U[0-9][0-9]-*.task.md
+!/GALHCG-Unified-CodeGraph-Tasks/fixture/

@@ -1,0 +1,320 @@
+{
+  "project_id": "demo",
+  "revision": 0,
+  "changes": [
+    {
+      "op": "create",
+      "name": "Content",
+      "type": "Module",
+      "parent": null,
+      "summary": "声明合同与数据语义，描述费用而不拥有玩家资源。",
+      "aliases": [
+        {
+          "text": "内容"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Authoring",
+      "type": "Module",
+      "parent": null,
+      "summary": "组织工作副本数据和文件文本修改入口，不负责运行状态或持久化。",
+      "aliases": [
+        {
+          "text": "作者服务"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Working Copy",
+      "type": "Module",
+      "parent": "Authoring",
+      "summary": "组织当前文本差量与修订；提交返回新的工作副本值。",
+      "aliases": [
+        {
+          "text": "文件工作区"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Authoring UI",
+      "type": "Module",
+      "parent": null,
+      "summary": "将作者支付配置转换为文件变更请求。",
+      "aliases": [
+        {
+          "text": "编辑器"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Game Runtime",
+      "type": "Module",
+      "parent": null,
+      "summary": "消费支付定义与资源查询判断资格，并提供玩家进度序列化。",
+      "aliases": [
+        {
+          "text": "游戏运行"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "PaymentOptionDef",
+      "type": "Concept",
+      "parent": "Content",
+      "summary": "描述支付定义而非玩家资源；运行判断多个方案 OR，单方案费用 AND。",
+      "aliases": [
+        {
+          "text": "支付方案"
+        },
+        {
+          "text": "支付",
+          "note": "讨论 JSON 合同与费用结构时"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/contracts/world.ts",
+          "roles": [
+            "contract"
+          ],
+          "symbols": [
+            "PaymentOptionDef"
+          ],
+          "note": "支付定义与费用字段"
+        },
+        {
+          "path": "docs/payment.md",
+          "roles": [
+            "documentation"
+          ],
+          "symbols": [],
+          "note": "支付规则"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "PackWorkingCopy",
+      "type": "Concept",
+      "parent": "Working Copy",
+      "summary": "持有 recordId、revision、changes；commitCopy 返回包含新文本差量及递增修订的新值，不直接持久化。",
+      "aliases": [
+        {
+          "text": "工作副本"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/authoring/working-copy.ts",
+          "roles": [
+            "contract",
+            "implementation"
+          ],
+          "symbols": [
+            "PackWorkingCopy",
+            "commitCopy"
+          ],
+          "note": "数据结构与提交函数"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Definition Editing",
+      "type": "Concept",
+      "parent": "Working Copy",
+      "summary": "将路径和文本交给 commitCopy，返回新副本，不自行解析定义或写磁盘。",
+      "aliases": [
+        {
+          "text": "定义修改"
+        },
+        {
+          "text": "文件修改"
+        },
+        {
+          "text": "保存",
+          "note": "作者口语：提交到工作副本，不是磁盘持久化"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/authoring/edit.ts",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "changeDefinition"
+          ],
+          "note": "真实委派及返回值"
+        },
+        {
+          "path": "src/authoring/working-copy.ts",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "commitCopy"
+          ],
+          "note": "委派的差量提交入口"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Payment Editor",
+      "type": "Concept",
+      "parent": "Authoring UI",
+      "summary": "接收 PaymentOptionDef[]，序列化后交给 changeDefinition；不执行购买或扣费。",
+      "aliases": [
+        {
+          "text": "支付编辑器"
+        },
+        {
+          "text": "支付",
+          "note": "作者配置费用时"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/ui/payment.ts",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "editPayment"
+          ],
+          "note": "实际提交"
+        },
+        {
+          "path": "src/ui/large-controller.ts",
+          "roles": [
+            "consumer"
+          ],
+          "symbols": [
+            "openPaymentEditor"
+          ],
+          "note": "调用编辑入口"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Spot Purchase",
+      "type": "Concept",
+      "parent": "Game Runtime",
+      "summary": "canPurchase 根据方案和 has 回调判断购买资格；不扣费、不改状态。",
+      "aliases": [
+        {
+          "text": "设施购买"
+        },
+        {
+          "text": "支付",
+          "note": "玩家购买资格判断时"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/runtime/purchase.ts",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "canPurchase"
+          ],
+          "note": "实际 OR/AND 判断"
+        },
+        {
+          "path": "tests/payment.test.ts",
+          "roles": [
+            "test"
+          ],
+          "symbols": [
+            "canPurchase"
+          ],
+          "note": "资格判断样例"
+        },
+        {
+          "path": "src/contracts/world.ts",
+          "roles": [
+            "contract"
+          ],
+          "symbols": [
+            "PaymentOptionDef"
+          ],
+          "note": "消费支付合同"
+        }
+      ]
+    },
+    {
+      "op": "create",
+      "name": "Game Save",
+      "type": "Concept",
+      "parent": "Game Runtime",
+      "summary": "serializeGameSave 将玩家状态转为 JSON 文本，不修改作者定义，也不写磁盘。",
+      "aliases": [
+        {
+          "text": "存档"
+        },
+        {
+          "text": "保存",
+          "note": "玩家语境：游戏进度序列化"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/runtime/save.ts",
+          "roles": [
+            "contract",
+            "implementation"
+          ],
+          "symbols": [
+            "PlayerState",
+            "serializeGameSave"
+          ],
+          "note": "玩家状态形状与序列化"
+        }
+      ]
+    },
+    {
+      "op": "link",
+      "from": "Payment Editor",
+      "relation": "depends_on",
+      "to": "PaymentOptionDef",
+      "note": "支付数据合同"
+    },
+    {
+      "op": "link",
+      "from": "Payment Editor",
+      "relation": "depends_on",
+      "to": "Definition Editing",
+      "note": "提交作者修改"
+    },
+    {
+      "op": "link",
+      "from": "Definition Editing",
+      "relation": "depends_on",
+      "to": "PackWorkingCopy",
+      "note": "差量与修订处理"
+    },
+    {
+      "op": "link",
+      "from": "Spot Purchase",
+      "relation": "depends_on",
+      "to": "PaymentOptionDef",
+      "note": "运行资格消费支付合同"
+    },
+    {
+      "op": "link",
+      "from": "Payment Editor",
+      "relation": "related_to",
+      "to": "Spot Purchase",
+      "note": "共用支付合同，作者修改与运行判断职责分离"
+    }
+  ]
+}

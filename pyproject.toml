@@ -26,3 +26,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 project_preview = ["static/*.html", "static/*.css", "static/*.js"]
+"project_preview.codegraph" = ["schema.sql"]

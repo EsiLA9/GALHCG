@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from ..registration import RegistrationError, canonical_workspace_root, paths_overlap
+from .projects import Projects
+from .store import CodeGraphError, Store
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Unified CodeGraph project administration")
+    parser.add_argument("--data-dir", type=Path, default=Store.default_data_dir())
+    parser.add_argument("--allow-root", action="append", type=Path, default=[])
+    groups = parser.add_subparsers(required=True)
+    project = groups.add_parser("project")
+    commands = project.add_subparsers(dest="action", required=True)
+    add = commands.add_parser("add")
+    add.add_argument("--root", required=True, type=Path)
+    update = commands.add_parser("update")
+    for command in (add, update):
+        command.add_argument("--id", required=True)
+        command.add_argument("--name", required=command is add)
+        command.add_argument("--summary", default="" if command is add else None)
+        excludes = command.add_mutually_exclusive_group()
+        excludes.add_argument("--exclude", action="append", dest="excludes")
+        if command is update:
+            excludes.add_argument("--clear-excludes", action="store_const", const=[], dest="excludes")
+    commands.add_parser("list")
+    remove = commands.add_parser("remove")
+    remove.add_argument("--id", required=True)
+    remove.add_argument("--confirm", action="store_true", required=True)
+    args = parser.parse_args()
+    try:
+        if args.action == "add" and args.data_dir.is_absolute():
+            if paths_overlap(canonical_workspace_root(args.root), args.data_dir.resolve()):
+                raise CodeGraphError("invalid_input", "项目根与数据目录重叠。")
+        projects = Projects(Store(args.data_dir), allowed_roots=args.allow_root)
+        if args.action == "add":
+            result = projects.add(args.id, args.root, args.name, summary=args.summary, excludes=args.excludes)
+        elif args.action == "update":
+            result = projects.update(args.id, name=args.name, summary=args.summary, excludes=args.excludes)
+        elif args.action == "remove":
+            projects.remove(args.id, confirm=args.confirm)
+            result = {"removed": args.id}
+        else:
+            result = projects.list()
+    except (CodeGraphError, RegistrationError) as exc:
+        parser.error(f"{exc.code}: {exc}")
+    except OSError as exc:
+        parser.error(str(exc))
+    print(json.dumps(result, ensure_ascii=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
