@@ -7,6 +7,7 @@ from sqlite3 import Connection, Row
 
 from ..filesystem import ProjectFiles, ProjectSetupError
 from ..registration import RegistrationError, canonical_workspace_root, is_within, paths_overlap
+from .nodes import delete_project_nodes
 from .store import CodeGraphError, Store
 
 
@@ -116,4 +117,5 @@ class Projects:
             raise CodeGraphError("invalid_input", "删除登记需要显式确认。")
         with self.store.transaction(write=True) as connection:
             self._row(connection, project_id)
+            delete_project_nodes(connection, project_id)
             connection.execute("DELETE FROM projects WHERE project_id = ?", (project_id,))
