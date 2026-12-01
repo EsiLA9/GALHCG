@@ -1,6 +1,7 @@
 import {button, element, graphView} from "./graph-view.js";
 import {sourceView} from "./source-view.js";
 import {graphEditor} from "./graph-editor.js";
+import {graphHealthPanel} from "./graph-health.js";
 
 const get = selector => document.querySelector(selector);
 const projectSelect = get("#project-select");
@@ -48,9 +49,13 @@ async function call(route, args = {}) {
 const file = sourceView(call, report);
 const graph = graphView({call, select, showFile: file.open, report, revision: () => state.revision});
 const editor = graphEditor({host: get("#workspace-dialogs"), call, revision: () => state.revision, committed: afterCommit});
+const health = graphHealthPanel({host: get("#workspace-dialogs"), call, selected: () => state.selected,
+  committed: afterCommit, showFile: file.open});
 const createButton = button("新增节点", () => editor.open("create", state.selected), "ribbon-tool");
+const healthButton = button("图健康", () => { if (editor.canLeave()) health.open(); }, "ribbon-tool");
 createButton.disabled = true;
-get("#workspace-actions").append(createButton);
+healthButton.disabled = true;
+get("#workspace-actions").append(createButton, healthButton);
 
 async function roots(offset = 0, control = null) {
   if (control) control.disabled = true;
@@ -89,6 +94,7 @@ async function changeProject(projectId) {
   focusButton.disabled = true;
   sourceButton.disabled = !projectId;
   createButton.disabled = !projectId;
+  healthButton.disabled = !projectId;
   inspector.replaceChildren();
   inspector.hidden = true;
   get("#inspector-empty").hidden = false;
@@ -97,6 +103,7 @@ async function changeProject(projectId) {
   searchBox.disabled = !projectId;
   clearSearch();
   file.reset();
+  health.reset();
   graph.reset();
   report(null);
   if (projectId) await roots();
@@ -168,6 +175,10 @@ function renderInspector(card) {
     head.append(ancestry);
   }
   head.append(element("p", "node-summary", card.summary));
+  if (card.type === "Concept") {
+    head.append(element("p", "section-hint",
+      (card.reviewed_at ? "已复核于 " + card.reviewed_at : "尚未记录复核") + " · 本次未检查文件"));
+  }
   if (card.aliases.length) {
     const aliases = section("别名");
     for (const alias of card.aliases) {
@@ -184,6 +195,9 @@ function renderInspector(card) {
     ["node", "编辑节点"], ["delete", "删除节点"], ["link", "添加关系"],
     ...(card.type === "Concept" ? [["map", "添加映射"]] : []),
   ]) editing.append(button(caption, () => editor.open(action, card), "quiet-button"));
+  if (card.type === "Concept" && card.files?.length) {
+    editing.append(button("显式复核", () => { if (editor.canLeave()) void health.review(card); }, "quiet-button"));
+  }
   head.append(editing);
   const sections = {children: section("直接子节点"), relations: section("直接关系"), files: section("源码入口")};
   const keys = new Set();
@@ -307,7 +321,10 @@ async function afterCommit(result, changes) {
     await search();
     searchResults.scrollTop = scroll;
   }
-  if (epoch === state.epoch) report(null);
+  if (epoch === state.epoch) {
+    report(null);
+    health.refresh();
+  }
 }
 
 focusButton.addEventListener("click", () => {

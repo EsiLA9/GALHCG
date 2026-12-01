@@ -1,5 +1,7 @@
 const assert = require("node:assert/strict");
 const {execFile} = require("node:child_process");
+const {readFile, unlink, writeFile} = require("node:fs/promises");
+const path = require("node:path");
 const {promisify} = require("node:util");
 const {chromium} = require(process.env.CODEGRAPH_PLAYWRIGHT || "playwright-core");
 
@@ -68,7 +70,10 @@ async function verify(page) {
   await page.getByText("当前项目还没有节点。", {exact: true}).waitFor();
   await page.waitForResponse(response => response.url().endsWith("/api/inspect"), {timeout: 2000}).catch(() => {});
   assert.equal(await view.isHidden(), true);
-  if (process.env.CODEGRAPH_BROWSER_DB) await verifyEdits(page);
+  if (process.env.CODEGRAPH_BROWSER_DB) {
+    await verifyEdits(page);
+    if (process.env.CODEGRAPH_BROWSER_ROOT) await verifyHealth(page);
+  }
   assert.deepEqual(errors, []);
 }
 
@@ -180,6 +185,63 @@ async function verifyEdits(page) {
   assert.equal((await mcp("graph_inspect", {name: "Game Save"})).error, "name_not_found");
   assert.equal((await mcp("graph_read", {path: "src/runtime/save.ts"})).ok, true);
   console.log("Verified browser editing, retained conflict drafts and two-way MCP readback.");
+}
+
+async function verifyHealth(page) {
+  const tree = page.locator("#concept-tree");
+  const view = page.locator("#concept-inspector");
+  const dialog = page.getByRole("dialog");
+  const click = (host, name) => host.getByRole("button", {name, exact: true}).click();
+  const world = "src/contracts/world.ts";
+  const file = path.join(process.env.CODEGRAPH_BROWSER_ROOT, world);
+  const original = await readFile(file);
+  let current = await mcp("graph_project", {});
+  current = await mcp("graph_edit", {revision: current.revision, changes: [
+    {op: "review", name: "PaymentOptionDef"}, {op: "review", name: "Spot Purchase"},
+  ]});
+  if (await page.locator("#clear-search").isVisible()) await click(page, "返回目录");
+  await click(page, "重读项目");
+  await click(tree, "展开或收起 Content");
+  await click(tree, "PaymentOptionDef");
+  await view.getByText(/已复核于 .*本次未检查文件/).waitFor();
+
+  async function byPath() {
+    await click(page, "图健康");
+    await dialog.getByLabel("健康检查路径").fill(world);
+    await click(dialog, "按路径检查");
+    await dialog.getByText("图修订 " + current.revision, {exact: true}).waitFor();
+  }
+
+  try {
+    await writeFile(file, Buffer.concat([original, Buffer.from("\n// Browser changed this file.\n")]));
+    await byPath();
+    await dialog.getByText(/PaymentOptionDef · 内容已变化/).waitFor();
+    await dialog.getByText(/Spot Purchase · 内容已变化/).waitFor();
+    assert.equal((await mcp("graph_project", {})).revision, current.revision);
+    await click(dialog, "关闭");
+    await click(view, "显式复核");
+    await dialog.getByText(/核对实际源码与节点内容/).waitFor();
+    await click(dialog, "记录本次复核");
+    await dialog.waitFor({state: "hidden"});
+    current = await mcp("graph_project", {});
+    await byPath();
+    await dialog.getByText(/PaymentOptionDef · 与基线相同/).waitFor();
+    await dialog.getByText(/Spot Purchase · 内容已变化/).waitFor();
+    await click(dialog, "关闭");
+    await unlink(file);
+    await byPath();
+    await dialog.getByText(/PaymentOptionDef · 文件缺失/).waitFor();
+    await click(dialog, "关闭");
+    assert.equal(await view.getByRole("button", {name: /src\/contracts\/world.ts/}).isVisible(), true);
+    await click(view, "显式复核");
+    await click(dialog, "记录本次复核");
+    await dialog.getByText(/未能捕获完整文件基线/).waitFor();
+    assert.equal((await mcp("graph_project", {})).revision, current.revision);
+    await click(dialog, "关闭");
+  } finally {
+    await writeFile(file, original);
+  }
+  console.log("Verified browser health observations and independent review baselines.");
 }
 
 (async () => {

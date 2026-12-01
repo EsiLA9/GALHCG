@@ -17,6 +17,7 @@
 #search-status { padding: 4px; }
 .codegraph-dialog { position: fixed; inset: 43px 12px auto auto; z-index: 10; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 58px); margin: 0; padding: 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--paper); color: var(--ink); box-shadow: var(--shadow); overflow: auto; }
 .codegraph-dialog h2 { margin: 0 0 12px; font: 650 18px var(--display); }
+.codegraph-health-dialog { inset: 43px auto auto 12px; }
 .codegraph-dialog form { display: grid; gap: 8px; }
 .codegraph-field { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
 .codegraph-field :is(input:not([type=checkbox]), select, textarea) { min-width: 0; width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); background: var(--paper); font: inherit; }
