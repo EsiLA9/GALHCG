@@ -1,14 +1,14 @@
 # 工作区
 
-## 拟议项目根单侧鱼骨结构
+## 项目根单侧鱼骨结构
 
 默认主图从项目根展开第一批主模块，按服务顺序向右下摆放。同级依次向下，展开的子树占用自己的纵向范围。模块和概念逐级展开，源码文件挂在实际登记映射的概念下。结构主图用层级线和文件映射线，依赖及相关关系可在显式聚焦后查看。
 
-结构卡只限制最大宽度，长名称、摘要和路径自然换行，卡高按内容实测。列宽、分支间距、连线端点和画布边界均根据卡片尺寸决定。沿用现有图滚动宿主，局部展开时保留其他分支和阅读锚点。此节是待施工方向。
+结构卡最大宽度 280 px，长名称、摘要和路径自然换行，卡高按内容实测。列宽、分支间距、连线端点和画布边界均根据卡片尺寸决定。卡片主体选中并展开，独立箭头收合或展开。沿用 `#graph-stage` 滚动宿主，局部展开时保留其他分支和阅读锚点。点击「返回项目结构」恢复离开前的结构视野。当前实现见 [graph-view.js](../../src/project_preview/static/graph-view.js) 的 `structureGraph` 与 [codegraph.css](../../src/project_preview/static/codegraph.css) 的结构卡样式。
 
 ## 既有工作区记录
 
-以下为源码核对的现状。工作区由 [index.html](../../src/project_preview/static/index.html) 提供固定宿主，由 [app.js](../../src/project_preview/static/app.js) 的 `state` 持有项目、展开分支、选中项、视图和各查询的续页状态。[app.css](../../src/project_preview/static/app.css) 定义布局、折叠与断点。
+以下保留旧审阅台的实现记录与设计约定。旧工作区由 `index.html` 提供固定宿主，由 `app.js` 的 `state` 持有项目、展开分支、选中项、视图和各查询的续页状态。[app.css](../../src/project_preview/static/app.css) 定义布局、折叠与断点。
 
 ## 项目与概念目录
 

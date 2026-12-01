@@ -3,6 +3,23 @@
 .codegraph-canvas .graph-card { width: 220px; height: 96px; overflow: hidden; transform: none; text-align: left; }
 .codegraph-entry small { white-space: pre-line; }
 .codegraph-canvas .graph-card-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.codegraph-canvas .structure-card {
+  width: max-content; max-width: 280px; height: auto; min-height: 0;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 7px; overflow: visible; cursor: default;
+}
+.structure-card .structure-choice {
+  grid-column: 2; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit;
+  text-align: left; font: inherit; cursor: pointer;
+}
+.structure-card .structure-choice.structure-leaf { grid-column: 1 / -1; }
+.structure-card .structure-toggle { grid-column: 1; align-self: start; padding: 0 4px; }
+.codegraph-canvas .structure-card :is(.graph-card-name, .graph-card-sub) {
+  display: block; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-line-clamp: unset;
+}
+.structure-card .structure-controls { grid-column: 2; display: flex; flex-wrap: wrap; gap: 3px 6px; }
+.structure-card [hidden] { display: none; }
+.structure-card .structure-feedback { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.structure-card .structure-root-label { grid-column: 2; }
 .codegraph-canvas #codegraph-arrow path { stroke: currentColor; }
 .codegraph-canvas .related-edge { stroke-dasharray: 2 4; }
 .codegraph-entry { display: grid; gap: 4px; width: 100%; margin: 3px 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); color: var(--ink); text-align: left; overflow-wrap: anywhere; cursor: pointer; }

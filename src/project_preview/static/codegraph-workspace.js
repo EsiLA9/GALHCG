@@ -15,6 +15,7 @@ const searchStatus = get("#search-status");
 const searchMore = get("#search-more");
 const clearSearchButton = get("#clear-search");
 const focusButton = get("#focus-selected");
+const returnButton = get("#show-structure");
 const sourceButton = get("#source-open");
 const token = get('meta[name="local-ui-token"]').content;
 const state = {project: "", revision: null, epoch: 0, selected: null, selection: 0, center: null};
@@ -47,7 +48,12 @@ async function call(route, args = {}) {
 }
 
 const file = sourceView(call, report);
-const graph = graphView({call, select, showFile: file.open, report, revision: () => state.revision});
+function useRevision(data) {
+  state.revision = data.revision;
+  get("#project-meta").textContent = "修订 " + data.revision + (data.root_available ? "" : " · 源码离线");
+}
+
+const graph = graphView({call, select, showFile: file.open, report, revision: () => state.revision, useRevision});
 const editor = graphEditor({host: get("#workspace-dialogs"), call, revision: () => state.revision, committed: afterCommit});
 const health = graphHealthPanel({host: get("#workspace-dialogs"), call, selected: () => state.selected,
   committed: afterCommit, showFile: file.open});
@@ -61,9 +67,11 @@ async function roots(offset = 0, control = null) {
   if (control) control.disabled = true;
   try {
     const data = await call("project", offset ? {offset, revision: state.revision} : {});
-    if (!data) return;
-    state.revision = data.revision;
-    get("#project-meta").textContent = "修订 " + data.revision + (data.root_available ? "" : " · 源码离线");
+    if (!data || (state.revision !== null && data.revision < state.revision)) {
+      if (control?.isConnected) control.disabled = false;
+      return;
+    }
+    useRevision(data);
     graph.setRoots(data, roots, offset, control);
   } catch (error) {
     report(error);
@@ -269,6 +277,7 @@ async function select(name) {
     focusButton.disabled = false;
     renderInspector(card);
     report(null);
+    return card;
   } catch (error) {
     if (serial === state.selection) report(error);
   }
@@ -279,6 +288,7 @@ async function afterCommit(result, changes) {
   state.revision = result.revision;
   get("#project-meta").textContent = "修订 " + result.revision;
   graph.applyTree(changes);
+  const refreshStructure = graph.refreshStructure(changes);
   const renamed = name => changes.reduce((current, change) =>
     change.op === "rename" && change.name === current ? change.new_name : current, name);
   const previous = state.selected?.name;
@@ -325,12 +335,18 @@ async function afterCommit(result, changes) {
     report(null);
     health.refresh();
   }
+  await refreshStructure;
 }
 
 focusButton.addEventListener("click", () => {
   if (!state.selected) return;
   state.center = state.selected.name;
   graph.center(state.selected);
+});
+returnButton.addEventListener("click", () => {
+  state.center = null;
+  graph.clearCenter();
+  get("#graph-stage").focus({preventScroll: true});
 });
 sourceButton.addEventListener("click", () => file.open());
 get("#project-reload").addEventListener("click", () => changeProject(state.project));

@@ -15,7 +15,7 @@ export function button(text, action, className = "text-button") {
 const svg = "http://www.w3.org/2000/svg";
 const edgeNames = {parent: "父节点", children: "子节点", used_by: "被依赖", depends_on: "依赖", related_to: "相关", files: "源码"};
 
-export function graphView({call, select, showFile, report, revision}) {
+export function graphView({call, select, showFile, report, revision, useRevision}) {
   const roots = document.querySelector("#tree-roots");
   const stage = document.querySelector("#graph-stage");
   const canvas = document.querySelector("#graph-canvas");
@@ -24,11 +24,15 @@ export function graphView({call, select, showFile, report, revision}) {
   const status = document.querySelector("#graph-completeness");
   const title = document.querySelector("#selected-title");
   const summary = document.querySelector("#selected-summary");
+  const returnButton = document.querySelector("#show-structure");
   const treeRows = new Map();
   const graphCards = new Map();
   let current = null;
   let selected = null;
   let loading = false;
+  let structureScroll = [0, 0];
+  const structure = structureGraph({stage, canvas, cards, edges, call, select, showFile, revision, useRevision,
+    visible: () => !current, selected: () => selected});
 
   function mark(name) {
     selected = name;
@@ -39,6 +43,7 @@ export function graphView({call, select, showFile, report, revision}) {
     for (const card of graphCards.values()) {
       card.classList.toggle("selected", card.dataset.name === name);
     }
+    structure.mark(name);
   }
 
   function appendTree(list, entries) {
@@ -116,8 +121,9 @@ export function graphView({call, select, showFile, report, revision}) {
     if (!project.modules.length && offset === 0) roots.append(element("li", "tree-message", "当前项目还没有节点。"));
     if (!current) {
       title.textContent = project.name;
-      summary.textContent = project.summary;
+      summary.textContent = "";
     }
+    structure.setRoots(project, offset);
   }
 
   function graphCard(key, data, x, y, role) {
@@ -186,15 +192,33 @@ export function graphView({call, select, showFile, report, revision}) {
   }
 
   function center(card, recenter = true) {
+    if (!current) {
+      structureScroll = [stage.scrollLeft, stage.scrollTop];
+      structure.clearPaint();
+    }
     current = {...card, parent: card.parent ? [{name: card.parent}] : [], offsets: {}};
     for (const group of ["children", "used_by", "depends_on", "related_to", "files"]) {
       if (card[group]) current[group] = [...card[group]];
     }
     title.textContent = card.name;
     summary.textContent = card.summary;
+    returnButton.hidden = false;
     draw();
     updateMore();
     if (recenter) stage.scrollLeft = Math.max(0, 410 - stage.clientWidth / 2);
+  }
+
+  function clearCenter() {
+    current = null;
+    graphCards.clear();
+    cards.replaceChildren();
+    edges.replaceChildren();
+    status.replaceChildren();
+    returnButton.hidden = true;
+    title.textContent = structure.title() || "项目结构";
+    summary.textContent = "";
+    structure.draw();
+    stage.scrollTo(...structureScroll);
   }
 
   function listFor(parent) {
@@ -289,17 +313,9 @@ export function graphView({call, select, showFile, report, revision}) {
     });
   }
   return {
-    mark, center, setRoots, applyTree,
+    mark, center, setRoots, applyTree, clearCenter,
+    refreshStructure: structure.refresh,
     hasVisible(name) { return [...graphCards.values()].some(card => card.dataset.name === name); },
-    clearCenter() {
-      current = null;
-      title.textContent = "项目结构";
-      summary.textContent = "";
-      cards.replaceChildren();
-      edges.replaceChildren();
-      status.replaceChildren();
-      graphCards.clear();
-    },
     reset() {
       current = null;
       selected = null;
@@ -311,7 +327,307 @@ export function graphView({call, select, showFile, report, revision}) {
       title.textContent = "项目结构";
       treeRows.clear();
       graphCards.clear();
+      structure.reset();
+      structureScroll = [0, 0];
+      returnButton.hidden = true;
       stage.scrollTo(0, 0);
     },
+  };
+}
+
+function structureGraph({stage, canvas, cards, edges, call, select, showFile, revision, useRevision, visible, selected}) {
+  const branches = new Map();
+  const painted = new Map();
+  let root = null;
+
+  function branchFor(name) {
+    if (!branches.has(name)) branches.set(name, {
+      open: false, revision: null, children: [], files: [], next: {}, error: null,
+    });
+    return branches.get(name);
+  }
+
+  function publishRoots(data, offset = 0) {
+    if (!root) root = {open: true, modules: [], next: null, error: null};
+    root.data = data;
+    if (offset === 0) root.modules = data.modules;
+    else if (offset === root.modules.length) root.modules.push(...data.modules);
+    if (root.modules.length === offset + data.modules.length) root.next = data.next_offset;
+    root.error = null;
+    draw("root");
+  }
+
+  function makeCard(item) {
+    const card = element("article", "graph-card structure-card");
+    const toggle = button("", () => item.root ? toggleRoot() : void toggleNode(card.item), "structure-toggle text-button");
+    const content = item.root ? element("div", "structure-root-label") : button("", async () => {
+      const entry = card.item;
+      if (entry.data.path) return showFile(entry.data.path);
+      const result = await select(entry.data.name);
+      if (result && !entry.branch.open && branches.get(entry.data.name) === entry.branch) await toggleNode(entry);
+    }, "structure-choice");
+    content.append(element("span", "graph-card-type"), element("strong", "graph-card-name"), element("span", "graph-card-sub"));
+    const controls = element("div", "structure-controls");
+    const retry = button("重试", () => void retryBranch(card.item));
+    const children = button("更多子项", () => void loadBranch(card.item, "children"));
+    const files = button("更多源码", () => void loadBranch(card.item, "files"));
+    const more = button("更多顶层模块", () => void nextRoot());
+    const feedback = element("span", "structure-feedback");
+    feedback.setAttribute("role", "status");
+    controls.append(retry, children, files, more, feedback);
+    card.append(toggle, content, controls);
+    card.parts = {toggle, content, controls, retry, children, files, more, feedback};
+    cards.append(card);
+    return card;
+  }
+
+  function paint(item) {
+    let card = painted.get(item.key);
+    if (!card) {
+      card = makeCard(item);
+      painted.set(item.key, card);
+    }
+    card.item = item;
+    const {toggle, content, controls, retry, children, files, more, feedback} = card.parts;
+    const focused = document.activeElement;
+    const {data, branch} = item;
+    card.dataset.name = data.name || "";
+    if (data.path) card.dataset.path = data.path;
+    card.classList.toggle("file-node", Boolean(data.path));
+    card.classList.toggle("selected", Boolean(!item.root && data.name && data.name === selected()));
+    content.children[0].textContent = item.root ? "项目" : data.path ? data.roles.join(" · ") : data.type;
+    content.children[1].textContent = data.name || data.path;
+    content.children[2].textContent = data.summary || data.note || "";
+    toggle.hidden = !branch;
+    content.classList.toggle("structure-leaf", !branch);
+    if (branch) {
+      toggle.textContent = branch.open ? "▾" : "▸";
+      toggle.setAttribute("aria-expanded", String(branch.open));
+      toggle.setAttribute("aria-label", "展开或收起 " + data.name);
+    }
+    retry.hidden = !branch?.open || !branch.error;
+    children.hidden = item.root || !branch?.open || branch.next.children == null;
+    files.hidden = item.root || !branch?.open || branch.next.files == null;
+    more.hidden = !item.root || !branch.open || branch.next === null;
+    for (const control of [retry, children, files, more]) control.disabled = Boolean(branch?.job);
+    const empty = item.root ? !root.modules.length && root.next === null
+      : branch?.revision != null && !branch.children.length && !branch.files.length;
+    feedback.textContent = branch?.open ? branch.error?.message || (branch.job ? "加载中…" :
+      empty ? item.root ? "暂无模块" : "暂无子项" : "") : "";
+    controls.hidden = [retry, children, files, more].every(control => control.hidden) && !feedback.textContent;
+    if ([retry, children, files, more].includes(focused) && focused.hidden) toggle.focus({preventScroll: true});
+    item.card = card;
+    item.width = card.offsetWidth;
+    item.height = card.offsetHeight;
+  }
+
+  function nodeItem(data, seen, owner = null) {
+    if (data.path) return {data, key: JSON.stringify([owner, data.path]), children: []};
+    if (seen.has(data.name)) return null;
+    seen.add(data.name);
+    const branch = branchFor(data.name);
+    return {data, branch, key: "node:" + data.name, children: branch.open
+      ? [...branch.children.map(child => nodeItem(child, seen)).filter(Boolean),
+         ...branch.files.map(file => nodeItem(file, seen, data.name))] : []};
+  }
+
+  function draw(anchor) {
+    if (!root || !visible()) return;
+    const anchored = painted.get(anchor);
+    const previous = anchored ? [anchored.offsetLeft, anchored.offsetTop, stage.scrollLeft, stage.scrollTop] : null;
+    const seen = new Set();
+    const tree = {data: root.data, branch: root, root: true, key: "root",
+      children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, seen)).filter(Boolean) : []};
+    const widths = [];
+    const wanted = new Set();
+    function measure(item, depth) {
+      wanted.add(item.key);
+      paint(item);
+      widths[depth] = Math.max(widths[depth] || 0, item.width);
+      item.children.forEach(child => measure(child, depth + 1));
+    }
+    measure(tree, 0);
+    for (const [key, card] of painted) {
+      if (!wanted.has(key)) {
+        card.remove();
+        painted.delete(key);
+      }
+    }
+    const columns = [24];
+    widths.forEach((width, depth) => { columns[depth + 1] = columns[depth] + width + 44; });
+    const paths = [];
+    function line(d, mapping) {
+      const edge = document.createElementNS(svg, "path");
+      edge.setAttribute("d", d);
+      edge.setAttribute("class", mapping ? "mapping-edge" : "contains-edge");
+      paths.push(edge);
+    }
+    function place(item, depth, top) {
+      item.y = top + item.height / 2;
+      item.card.style.left = columns[depth] + "px";
+      item.card.style.top = top + "px";
+      let bottom = top + item.height + 16;
+      for (const child of item.children) bottom = place(child, depth + 1, bottom);
+      if (item.children.length) {
+        const x = columns[depth + 1] - 22;
+        line(`M${columns[depth] + item.width} ${item.y} H${x} V${item.children.at(-1).y}`,
+             item.children.every(child => child.data.path));
+        for (const child of item.children) {
+          line(`M${x} ${child.y} H${columns[depth + 1]}`, Boolean(child.data.path));
+        }
+      }
+      return bottom;
+    }
+    const bottom = place(tree, 0, 20);
+    edges.replaceChildren(...paths);
+    canvas.style.width = (columns.at(-1) - 20) + "px";
+    canvas.style.height = (bottom + 16) + "px";
+    if (previous && anchored.isConnected) {
+      stage.scrollTo(previous[2] + anchored.offsetLeft - previous[0], previous[3] + anchored.offsetTop - previous[1]);
+    }
+  }
+
+  function toggleRoot() {
+    if (!root) return;
+    root.open = !root.open;
+    draw("root");
+  }
+
+  async function toggleNode(item) {
+    const {data, branch} = item;
+    branch.open = !branch.open;
+    if (branch.open && branch.revision !== revision() && branch.job !== revision()) await loadBranch(item);
+    else draw(item.key);
+  }
+
+  async function collect(route, params, field, count) {
+    const rows = [];
+    let page = await call(route, params);
+    if (!page) return null;
+    rows.push(...page[field]);
+    while (page.next_offset !== null && rows.length < count) {
+      page = await call(route, {...params, revision: page.revision, offset: page.next_offset});
+      if (!page) return null;
+      rows.push(...page[field]);
+    }
+    return {...page, [field]: rows};
+  }
+
+  async function loadBranch(item, more = null) {
+    const {data, branch, key} = item;
+    const at = revision();
+    if (branch.job === at) return;
+    branch.job = at;
+    branch.error = null;
+    branch.errorView = null;
+    draw(key);
+    const live = () => branches.get(data.name) === branch && branch.job === at && revision() === at;
+    try {
+      const views = more ? [more] : data.type === "Concept" ? ["children", "files"] : ["children"];
+      const pages = await Promise.all(views.map(view => collect("inspect", {
+        name: data.name, view, revision: at, offset: more ? branch.next[view] : 0,
+      }, view, more ? 0 : branch[view].length)));
+      if (!live() || pages.some(page => !page)) return;
+      views.forEach((view, index) => {
+        const page = pages[index];
+        branch[view] = more ? [...branch[view], ...page[view]] : page[view];
+        branch.next[view] = page.next_offset;
+      });
+      branch.revision = at;
+    } catch (error) {
+      if (live()) {
+        branch.error = error;
+        branch.errorView = more;
+      }
+    } finally {
+      if (live()) {
+        delete branch.job;
+        draw(key);
+      }
+    }
+  }
+
+  async function nextRoot() {
+    const owner = root;
+    if (!owner || owner.job || owner.next === null) return;
+    const offset = owner.next;
+    owner.job = true;
+    draw("root");
+    try {
+      const data = await call("project", {offset, revision: revision()});
+      if (data && root === owner && data.revision === revision()) publishRoots(data, offset);
+    } catch (error) {
+      if (root === owner) owner.error = error;
+    } finally {
+      if (root === owner) {
+        delete owner.job;
+        draw("root");
+      }
+    }
+  }
+
+  async function retryBranch(item) {
+    if (item.branch.error?.code === "revision_conflict" || item.root && root.next === null) await refresh();
+    else if (item.root) await nextRoot();
+    else await loadBranch(item, item.branch.errorView);
+  }
+
+  async function refresh(changes = []) {
+    const owner = root;
+    if (!owner) return;
+    for (const change of changes) {
+      const branch = branches.get(change.name);
+      if (branch && change.op === "rename") {
+        delete branch.job;
+        branches.delete(change.name);
+        branches.set(change.new_name, branch);
+      } else if (change.op === "delete") {
+        branches.delete(change.name);
+      }
+      if (change.op === "move" || change.op === "delete") {
+        for (const cached of branches.values()) {
+          cached.children = cached.children.filter(entry => entry.name !== change.name);
+        }
+      }
+    }
+    try {
+      const data = await collect("project", {}, "modules", owner.modules.length);
+      if (!data || root !== owner || data.revision < revision()) return;
+      useRevision(data);
+      publishRoots(data);
+      const activeItems = [];
+      const seen = new Set();
+      function gather(entry) {
+        const branch = branches.get(entry.name);
+        if (!branch?.open || seen.has(entry.name)) return;
+        seen.add(entry.name);
+        activeItems.push({data: entry, branch, key: "node:" + entry.name});
+        branch.children.forEach(gather);
+      }
+      data.modules.forEach(entry => gather({...entry, type: "Module"}));
+      await Promise.all(activeItems.map(item => loadBranch(item)));
+    } catch (error) {
+      if (root === owner) {
+        owner.error = error;
+        draw("root");
+      }
+    }
+  }
+
+  document.fonts?.addEventListener("loadingdone", () => draw("node:" + selected()));
+  function clearPaint() {
+    for (const card of painted.values()) card.remove();
+    painted.clear();
+    edges.replaceChildren();
+  }
+  return {
+    setRoots: publishRoots, draw, clearPaint, refresh,
+    title: () => root?.data.name,
+    mark(name) {
+      for (const card of painted.values()) {
+        card.classList.toggle("selected", Boolean(!card.item.root && name && card.dataset.name === name));
+      }
+    },
+    reset() { root = null; branches.clear(); painted.clear(); },
   };
 }

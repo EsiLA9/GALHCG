@@ -9,6 +9,7 @@ async function verify(page) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(process.argv[2]);
+  if (process.env.CODEGRAPH_BROWSER_DB) await verifyStructure(page);
   const tree = page.locator("#concept-tree");
   const view = page.locator("#concept-inspector");
   const center = page.locator("#selected-title");
@@ -75,6 +76,119 @@ async function verify(page) {
     if (process.env.CODEGRAPH_BROWSER_ROOT) await verifyHealth(page);
   }
   assert.deepEqual(errors, []);
+}
+
+async function verifyStructure(page) {
+  const stage = page.locator("#graph-stage");
+  const box = name => stage.locator(`.structure-card[data-name=${JSON.stringify(name)}]`);
+  const toggle = name => box(name).locator(".structure-toggle");
+  const geometry = name => box(name).evaluate(node =>
+    ({x: node.offsetLeft, y: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight}));
+  const go = id => page.locator("#project-select").selectOption(id);
+  const first = "Projects and Storage", second = "Review and Health";
+  const longName = "W".repeat(115);
+  await go("galhcg");
+  await box("GALHCG").waitFor();
+  assert.equal(await stage.locator(".structure-card").count(), 13);
+  await box("GALHCG").getByRole("button", {name: "更多顶层模块"}).click();
+  await box("Sample 09").waitFor();
+  assert.equal(await stage.locator(".structure-card").count(), 16);
+  await toggle("GALHCG").click();
+  assert.equal(await stage.locator(".structure-card").count(), 1);
+  await toggle("GALHCG").press("Enter");
+  await box("Sample 09").waitFor();
+  const collapsed = await geometry(second);
+  await toggle(first).click();
+  await box("Project Registry").waitFor();
+  await toggle(second).click();
+  await box("Graph Health").waitFor();
+  const firstOrder = await Promise.all([geometry(first), geometry(second)]);
+  assert.equal(firstOrder[0].x, firstOrder[1].x);
+  assert.ok(firstOrder[1].y > collapsed.y);
+  await toggle(first).click();
+  await box("Graph Health").waitFor();
+  await toggle(second).click();
+  await toggle(second).click();
+  await box("Graph Health").waitFor();
+  await toggle(first).click();
+  await box("Project Registry").waitFor();
+  assert.deepEqual(await Promise.all([geometry(first), geometry(second)]), firstOrder);
+  if (process.env.CODEGRAPH_STRUCTURE_SCREENSHOT) {
+    await stage.evaluate(node => node.scrollTo(0, 0));
+    await page.screenshot({path: process.env.CODEGRAPH_STRUCTURE_SCREENSHOT});
+  }
+
+  await box("Project Registry").locator(".structure-choice").click();
+  await box(longName).waitFor();
+  await toggle("SQLite Store").click();
+  const shared = stage.locator('.structure-card[data-path="src/project_preview/codegraph/store.py"]');
+  await shared.nth(1).waitFor();
+  assert.equal(await shared.count(), 2);
+  await shared.first().locator(".structure-choice").click();
+  await page.locator("#source-inspector").waitFor();
+  assert.equal(await page.locator('#source-form input[name="path"]').inputValue(), "src/project_preview/codegraph/store.py");
+  const long = await geometry(longName);
+  assert.ok(long.width <= 280 && long.height > (await geometry("Project Registry")).height);
+  assert.equal(await box(longName).locator(".graph-card-sub").evaluate(node => node.scrollHeight <= node.clientHeight + 1), true);
+  const registry = await geometry("Project Registry");
+  assert.ok(long.x >= registry.x + registry.width && long.y >= registry.y + registry.height);
+  assert.ok((await geometry(second)).y > long.y + long.height);
+  await stage.evaluate(node => node.scrollTo(160, 240));
+  const view = await stage.evaluate(node => [node.scrollLeft, node.scrollTop]);
+  assert.ok(view[0] > 0 && view[1] > 0);
+  await page.getByRole("button", {name: "聚焦所选节点", exact: true}).click();
+  await page.getByRole("button", {name: "返回项目结构", exact: true}).click();
+  await box(longName).waitFor();
+  assert.deepEqual(await stage.evaluate(node => [node.scrollLeft, node.scrollTop]), view);
+
+  await page.route("**/api/inspect", async route => {
+    const {name, view} = route.request().postDataJSON();
+    if (name === "MCP and Browser Consumers" && view === "children") {
+      return route.fulfill({json: {ok: false, error: "busy", message: "分支测试错误"}});
+    }
+    return route.continue();
+  });
+  await toggle("MCP and Browser Consumers").click();
+  const branch = box("MCP and Browser Consumers");
+  await branch.getByText("分支测试错误").waitFor();
+  await page.unroute("**/api/inspect");
+  await branch.getByRole("button", {name: "重试"}).click();
+  await box("Shared Requests").waitFor();
+  await branch.getByRole("button", {name: "更多子项", exact: true}).click();
+  await box("Z Sample 17").waitFor();
+  await box("Project Registry").waitFor();
+
+  const change = await mcp("graph_edit", {project_id: "galhcg", revision: 2, changes: [
+    {op: "update", name: longName, summary: "内容缩短"},
+  ]});
+  assert.equal(change.committed, true);
+  await toggle("Review Capture").click();
+  const stale = box("Review Capture");
+  await stale.getByRole("button", {name: "重试"}).waitFor();
+  await stale.getByRole("button", {name: "重试"}).click();
+  await box(longName).getByText("内容缩短", {exact: true}).waitFor();
+  assert.ok((await geometry(longName)).height < long.height);
+  await stage.locator('.structure-card[data-path="src/project_preview/codegraph/review.py"]').waitFor();
+
+  let release, started;
+  const hold = new Promise(resolve => { release = resolve; });
+  const pending = new Promise(resolve => { started = resolve; });
+  await page.route("**/api/inspect", async route => {
+    if (route.request().postDataJSON().name === "Discovery and Source") {
+      started();
+      await hold;
+    }
+    return route.continue().catch(() => {});
+  });
+  await toggle("Discovery and Source").click();
+  await pending;
+  await go("other");
+  await box("Other").getByText("暂无模块").waitFor();
+  release();
+  await page.waitForResponse(response => response.url().endsWith("/api/inspect"), {timeout: 2000}).catch(() => {});
+  assert.equal(await stage.locator(".structure-card").count(), 1);
+  await page.unroute("**/api/inspect");
+  console.log("Verified fishbone structure, measured cards, independent branches, and revision recovery.");
 }
 
 async function mcp(name, args) {

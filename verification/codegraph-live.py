@@ -244,6 +244,25 @@ def verify_browser():
         changes = json.loads((FIXTURES / "graph-create.json").read_text(encoding="utf-8"))["changes"]
         result = edit(projects, "demo", changes, revision=0)
         assert result["committed"], result
+        projects.add("galhcg", ROOT, "GALHCG", summary=PROJECT_SUMMARY)
+        changes = json.loads((FIXTURES / "galhcg-graph-create.json").read_text(encoding="utf-8"))["changes"]
+        assert edit(projects, "galhcg", changes, revision=0)["committed"]
+        extra = [
+            {"op": "create", "name": f"Sample {i:02}", "type": "Module", "summary": "用于验证顶层模块分页。"}
+            for i in range(10)
+        ]
+        extra += [
+            {"op": "create", "name": "W" * 115, "type": "Concept", "parent": "Project Registry",
+             "summary": "连续文本测试。" * 54},
+            {"op": "map", "name": "Project Registry", "path": "src/project_preview/codegraph/store.py",
+             "roles": ["consumer"], "note": "登记依赖图存储。"},
+        ]
+        extra += [
+            {"op": "create", "name": f"Z Sample {i:02}", "type": "Concept", "parent": "MCP and Browser Consumers",
+             "summary": "用于验证结构分支的独立续页。"}
+            for i in range(18)
+        ]
+        assert edit(projects, "galhcg", extra, revision=1)["committed"]
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "CODEGRAPH_BROWSER_DB": str(base / "data"),
                "CODEGRAPH_BROWSER_ROOT": str(project), "CODEGRAPH_BROWSER_PYTHON": sys.executable}
         with ThreadingHTTPServer(("127.0.0.1", 0), make_handler(projects, "test-session")) as server:
