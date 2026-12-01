@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from sqlite3 import Connection
 
-from . import nodes, relations, sources
+from . import nodes, relations, review, sources
 from .paths import ProjectPaths, normalize_file_path, stored_file_path
 from .projects import Projects
 from .store import CodeGraphError
@@ -151,8 +151,6 @@ def _map(
 
 
 def _apply(connection: Connection, project_id: str, paths: ProjectPaths, op: str, ch: dict, remaining: int):
-    if op == "review":
-        raise CodeGraphError("invalid_input", "显式复核将在 U08 接入。")
     if op == "delete":
         return _delete(connection, project_id, ch, remaining)
     if op in ("link", "unlink"):
@@ -227,6 +225,12 @@ def edit(
             raise CodeGraphError("edit_limit", "每批允许 1–32 项改图操作。")
         if _json_size(changes) > MAX_INPUT_BYTES:
             raise CodeGraphError("edit_limit", "改图输入超过 128 KiB。")
+        if any(isinstance(change, dict) and change.get("op") == "review" for change in changes):
+            for operation, change in enumerate(changes):
+                if _operation(change) != "review":
+                    raise CodeGraphError("invalid_input", "复核必须在独立批次执行。")
+            return review.execute(projects, project_id, changes, revision=revision, preview=preview,
+                                  output_budget=output_budget, max_changed=MAX_CHANGED)
 
         with projects.store.transaction(write=True) as connection:
             actual_revision = projects.get(project_id, connection=connection)["revision"]
