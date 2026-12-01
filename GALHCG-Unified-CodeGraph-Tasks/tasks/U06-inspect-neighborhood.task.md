@@ -1,6 +1,6 @@
 # U06 · 工程概念卡片与直接邻域浏览
 
-状态：待施工｜前置：U03｜共同合同：`../spec/03-mcp-contract.md` §2、4；`../spec/05-semantic-content-design.md`
+状态：已完成｜前置：U03｜共同合同：`../spec/03-mcp-contract.md` §2、4；`../spec/05-semantic-content-design.md`
 
 ## 1. 目标
 
@@ -78,4 +78,4 @@ Payment Editor
 
 ## 6. 施工记录
 
-待填写。
+2026-12-01 从 `2e92acf` 开工。`codegraph.inspect` 提供项目根和概念卡片，按各自的直接列表分页。固定样本核对空库与四顶层 Module、Payment Editor 两条依赖和两条源码映射、Working Copy 与 Authoring 的直接层级。通过深链、依赖环、离线文件、变动修订和输出预算用例。统一专项 22 项通过。

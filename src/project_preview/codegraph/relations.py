@@ -60,24 +60,25 @@ def unlink(connection: Connection, project_id: str, source: str, relation: str, 
 
 
 def list_relations(connection: Connection, project_id: str, name: str, *,
-                   limit: int = -1, offset: int = 0) -> list[dict]:
+                   limit: int = -1, offset: int = 0, direction: str | None = None) -> list[dict]:
     node_id = lookup_name(connection, project_id, name)["node_id"]
     rows = connection.execute(
         """
         WITH incident AS (
-            SELECT target_id AS neighbor, relation, note, 1 AS outgoing
+            SELECT target_id AS neighbor, relation, note,
+                   CASE WHEN relation = 'related_to' THEN 'undirected' ELSE 'outgoing' END AS direction
             FROM relations WHERE project_id = :project AND source_id = :node
             UNION ALL
-            SELECT source_id, relation, note, 0
+            SELECT source_id, relation, note,
+                   CASE WHEN relation = 'related_to' THEN 'undirected' ELSE 'incoming' END
             FROM relations WHERE project_id = :project AND target_id = :node
         )
-        SELECT relation, CASE WHEN relation = 'related_to' THEN 'undirected'
-                              WHEN outgoing THEN 'outgoing' ELSE 'incoming' END AS direction,
-               nodes.name, nodes.type, nodes.summary, incident.note
+        SELECT relation, direction, nodes.name, nodes.type, nodes.summary, incident.note
         FROM incident JOIN nodes ON nodes.node_id = incident.neighbor
-        ORDER BY relation, CASE WHEN relation = 'depends_on' THEN outgoing END DESC, nodes.name_key
+        WHERE :direction IS NULL OR direction = :direction
+        ORDER BY CASE direction WHEN 'outgoing' THEN 0 WHEN 'incoming' THEN 1 ELSE 2 END, nodes.name_key
         LIMIT :limit OFFSET :offset
         """,
-        {"project": project_id, "node": node_id, "limit": limit, "offset": offset},
+        {"project": project_id, "node": node_id, "limit": limit, "offset": offset, "direction": direction},
     )
     return [dict(row) for row in rows]

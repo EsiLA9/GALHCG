@@ -62,10 +62,12 @@ class Projects:
             raise CodeGraphError("unknown_project", "未找到允许访问的登记项目。")
         return row
 
-    def list(self) -> list[dict]:
-        with self.store.transaction() as connection:
-            rows = connection.execute("SELECT * FROM projects ORDER BY project_id")
-            return [_project(row) for row in rows if self._allowed(Path(row["root"]))]
+    def list(self, *, connection: Connection | None = None) -> list[dict]:
+        if connection is None:
+            with self.store.transaction() as active:
+                return self.list(connection=active)
+        rows = connection.execute("SELECT * FROM projects ORDER BY project_id")
+        return [_project(row) for row in rows if self._allowed(Path(row["root"]))]
 
     def get(self, project_id: str, *, connection: Connection | None = None) -> dict:
         if connection is not None:
@@ -73,9 +75,9 @@ class Projects:
         with self.store.transaction() as connection:
             return _project(self._row(connection, project_id))
 
-    def match(self, workspace_path: str | Path) -> dict:
+    def match(self, workspace_path: str | Path, *, connection: Connection | None = None) -> dict:
         workspace = _root(workspace_path)
-        for project in self.list():
+        for project in self.list(connection=connection):
             if is_within(workspace, Path(project["root"])):
                 return project
         raise CodeGraphError("unregistered_workspace", "工作目录不属于已登记且允许访问的项目。")
