@@ -23,7 +23,7 @@
 | [U06](tasks/U06-inspect-neighborhood.task.md) | 项目根、概念卡、直接邻域 | U03 | 已完成 |
 | [U07](tasks/U07-source-read.task.md) | 路径、源码、符号与批读 | U01 | 已完成 |
 | [U08](tasks/U08-review-health.task.md) | 显式复核、变化检查、局部提示 | U04,U07 | 已完成 |
-| [U09](tasks/U09-mcp.task.md) | 六工具 stdio、单一协议 | U04–U08 | 待领 |
+| [U09](tasks/U09-mcp.task.md) | 六工具 stdio、单一协议 | U04–U08 | 已完成 |
 | [U10](tasks/U10-ui.task.md) | 人类浏览/搜索/语境/图编辑 | U04–U08 | 待领 |
 | [U11](tasks/U11-final-retirement.task.md) | 实际工程建图与协议验收、退役旧路径 | U09,U10 | 待领 |
 

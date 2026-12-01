@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
+import sys
 from pathlib import Path
 
 from ..registration import RegistrationError, canonical_workspace_root, paths_overlap
@@ -10,10 +12,11 @@ from .store import CodeGraphError, Store
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Unified CodeGraph project administration")
+    parser = argparse.ArgumentParser(description="Unified CodeGraph stdio and project administration")
     parser.add_argument("--data-dir", type=Path, default=Store.default_data_dir())
     parser.add_argument("--allow-root", action="append", type=Path, default=[])
-    groups = parser.add_subparsers(required=True)
+    groups = parser.add_subparsers(dest="command")
+    groups.add_parser("stdio")
     project = groups.add_parser("project")
     commands = project.add_subparsers(dest="action", required=True)
     add = commands.add_parser("add")
@@ -33,10 +36,16 @@ def main() -> int:
     remove.add_argument("--confirm", action="store_true", required=True)
     args = parser.parse_args()
     try:
-        if args.action == "add" and args.data_dir.is_absolute():
+        if args.command == "project" and args.action == "add" and args.data_dir.is_absolute():
             if paths_overlap(canonical_workspace_root(args.root), args.data_dir.resolve()):
                 raise CodeGraphError("invalid_input", "项目根与数据目录重叠。")
         projects = Projects(Store(args.data_dir), allowed_roots=args.allow_root)
+        if args.command != "project":
+            from .server import run_stdio
+
+            print(f"GALHCG CodeGraph database: {projects.store.path}", file=sys.stderr)
+            asyncio.run(run_stdio(projects))
+            return 0
         if args.action == "add":
             result = projects.add(args.id, args.root, args.name, summary=args.summary, excludes=args.excludes)
         elif args.action == "update":

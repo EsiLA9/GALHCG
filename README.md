@@ -6,6 +6,8 @@ GALHCG 是一个本地 MCP 服务和语义审阅界面，帮助 Coding Agent 与
 
 ## 第一次调用
 
+统一版六工具的隔离入口和本地试用步骤见 [Unified CodeGraph 使用说明](docs/unified-codegraph.md)。
+
 如果你从另一个项目进入此仓库，先遵守那个项目自己的 `AGENTS.md` 和适用约定；此页只说明 GALHCG 服务的接入与调用。
 
 新接入使用 `--tool-profile simple`，按项目 → 搜索 → 节点与文件 → 源码的顺序调查。旧配置省略 profile 时仍使用 Legacy，旧工具见 [Legacy 参考](docs/tool-reference.md)。
