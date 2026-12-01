@@ -1,5 +1,7 @@
 # MCP 精简返回与按需详情
 
+> 历史设计与实现记录。当前发行入口和运行协议见 [Unified CodeGraph 使用说明](unified-codegraph.md)。
+
 本页按需元数据矩阵描述 legacy MCP 包装。simple 的薄适配直接提供必要来源、范围、选集和分域分页，不套用 legacy 字段省略矩阵，见 [渐进式界面](mcp-progressive-interface.md)。内部/资源数据仍保留原契约。
 
 所有 27 个 MCP 工具默认返回施工所需结果。`include_metadata` 省略、`null` 或 `[]` 均为精简模式，不需要额外传“精简”参数。展示选择仅作用于本次调用，续页不继承；传入筛选参数也不会自动开启详情。

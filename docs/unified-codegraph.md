@@ -1,11 +1,11 @@
 # Unified CodeGraph
 
-在独立数据目录启动新版。先登记项目，再用同一目录运行 stdio。
+安装项目后先登记，再用同一目录运行 stdio 或审阅台。
 
 ```powershell
-$env:PYTHONPATH = 'src'
-python -m project_preview.codegraph.cli --data-dir 'C:\CodeGraphData' project add --id demo --root 'D:\DemoGame' --name DemoGame
-python -m project_preview.codegraph.cli --data-dir 'C:\CodeGraphData'
+project-preview-mcp --data-dir 'C:\CodeGraphData' project add --id demo --root 'D:\DemoGame' --name DemoGame
+project-preview-mcp --data-dir 'C:\CodeGraphData'
+project-preview-ui --data-dir 'C:\CodeGraphData'
 ```
 
 默认目录为 `~/.galhcg-codegraph`。配置 `GALHCG_DATA_DIR` 可覆盖默认值，命令行 `--data-dir` 优先。启动日志在 stderr 显示实际数据库路径。按需通过 `--allow-root` 限定项目范围。

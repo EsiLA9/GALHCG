@@ -10,7 +10,7 @@ if (!existsSync(python)) {
   console.error("找不到项目的 .venv。请先按 docs/operations.md 安装 Python 环境。");
   process.exitCode = 1;
 } else {
-  const child = spawn(python, ["-m", "project_preview.ui_cli", "--registry-only", "--dev", ...process.argv.slice(2)], {
+  const child = spawn(python, ["-m", "project_preview", "ui", "--dev", ...process.argv.slice(2)], {
     cwd: __dirname,
     env: { ...process.env, PYTHONPATH: path.join(__dirname, "src") },
     stdio: "inherit",

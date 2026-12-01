@@ -12,13 +12,20 @@ from .projects import Projects
 from .store import CodeGraphError, Store
 
 
-def main() -> int:
+def _storage_options(parser, *, defaults: bool) -> None:
+    parser.add_argument("--data-dir", type=Path,
+                        default=Store.default_data_dir() if defaults else argparse.SUPPRESS)
+    parser.add_argument("--allow-root", action="append", type=Path,
+                        default=[] if defaults else argparse.SUPPRESS)
+
+
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Unified CodeGraph stdio and project administration")
-    parser.add_argument("--data-dir", type=Path, default=Store.default_data_dir())
-    parser.add_argument("--allow-root", action="append", type=Path, default=[])
+    _storage_options(parser, defaults=True)
     groups = parser.add_subparsers(dest="command")
     groups.add_parser("stdio")
     ui = groups.add_parser("ui")
+    _storage_options(ui, defaults=False)
     ui.add_argument("--port", type=int, default=0)
     ui.add_argument("--no-browser", action="store_true")
     ui.add_argument("--dev", action="store_true")
@@ -39,7 +46,7 @@ def main() -> int:
     remove = commands.add_parser("remove")
     remove.add_argument("--id", required=True)
     remove.add_argument("--confirm", action="store_true", required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         if args.command == "project" and args.action == "add" and args.data_dir.is_absolute():
             if paths_overlap(canonical_workspace_root(args.root), args.data_dir.resolve()):
@@ -72,6 +79,10 @@ def main() -> int:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=True))
     return 0
+
+
+def ui_main() -> int:
+    return main(["ui", *sys.argv[1:]])
 
 
 if __name__ == "__main__":

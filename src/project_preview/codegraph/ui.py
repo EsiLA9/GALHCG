@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import secrets
 
-from ..ui_server import _handler_type, serve_handler
+from ..ui_server import local_handler, serve_handler
 from .projects import Projects
 from .protocol import invoke
 
@@ -20,8 +20,8 @@ def make_handler(projects: Projects, token: str, *, dev: bool = False):
             ]}
         return invoke(projects, ROUTES.get(path, ""), body)
 
-    return _handler_type(
-        None, token, None, dev=dev, page_name="codegraph.html", assets=ASSETS,
+    return local_handler(
+        token, dev=dev, page_name="codegraph.html", assets=ASSETS,
         dispatch=dispatch, request_bytes=135168,
     )
 

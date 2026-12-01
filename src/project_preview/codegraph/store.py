@@ -45,6 +45,8 @@ class Store:
         try:
             info = self.path.lstat()
         except FileNotFoundError:
+            if (self.data_dir / "project-preview.sqlite3").exists():
+                raise CodeGraphError("unsupported_database", "请为 CodeGraph 使用独立的数据目录。")
             new_database = True
         else:
             new_database = False

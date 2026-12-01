@@ -1,16 +1,9 @@
 from __future__ import annotations
 
-import hashlib
+import ctypes
 import os
 import stat
-import ctypes
 from pathlib import Path
-from typing import Iterable
-
-
-MAX_DISPLAY_NAME_CHARS = 120
-MAX_EXCLUDES = 64
-MAX_EXCLUDE_CHARS = 256
 
 
 class RegistrationError(ValueError):
@@ -85,39 +78,6 @@ def canonical_workspace_root(value: str | Path) -> Path:
     except OSError as exc:
         raise RegistrationError("unreadable", "项目根目录不可读取。") from exc
     return resolved
-
-
-def root_key(root: Path) -> str:
-    return os.path.normcase(os.path.normpath(str(root)))
-
-
-def project_id_for_root(root: Path) -> str:
-    digest = hashlib.sha256(root_key(root).encode("utf-8")).hexdigest()[:32]
-    return f"path-{digest}"
-
-
-def validate_display_name(value: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise RegistrationError("invalid_name", "name 必须是非空显示名称。")
-    if len(value) > MAX_DISPLAY_NAME_CHARS or "\x00" in value:
-        raise RegistrationError(
-            "invalid_name", f"name 不能超过 {MAX_DISPLAY_NAME_CHARS} 个字符或包含 NUL。"
-        )
-    return value.strip()
-
-
-def validate_excludes(values: Iterable[str] | None) -> list[str]:
-    if values is None:
-        return []
-    if isinstance(values, (str, bytes)):
-        raise RegistrationError("invalid_excludes", "excludes 必须是字符串数组。")
-    items = list(values)
-    if len(items) > MAX_EXCLUDES:
-        raise RegistrationError("invalid_excludes", f"excludes 最多接受 {MAX_EXCLUDES} 项。")
-    for item in items:
-        if not isinstance(item, str) or not item or len(item) > MAX_EXCLUDE_CHARS:
-            raise RegistrationError("invalid_excludes", "每条 exclude 必须是非空字符串且不能过长。")
-    return items
 
 
 def paths_overlap(first: Path, second: Path) -> bool:

@@ -22,6 +22,7 @@ _PATH_ERRORS = {
     "unsupported_encoding": "invalid_encoding",
     "invalid_input": "invalid_input",
     "output_limit": "output_budget",
+    "scope_too_large": "scope_too_large",
 }
 
 
@@ -62,14 +63,6 @@ class ProjectPaths:
         self, project_id: str, path: str, *, directory: bool = False, connection: Connection | None = None
     ) -> tuple[str, Path]:
         return resolve_path(self.files(project_id, connection), path, directory=directory)
-
-    def read_file(self, project_id: str, path: str) -> dict:
-        """Read a bounded text preview without a mapping, scan or content hash."""
-        result = self.files(project_id).preview(path=path)
-        if not result["ok"]:
-            raise _path_error(result["error"], result["message"])
-        return result
-
 
 def resolve_path(files: ProjectFiles, path: str, *, directory: bool = False) -> tuple[str, Path]:
     try:

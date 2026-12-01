@@ -1,5 +1,7 @@
 # MCP 渐进式界面
 
+> 历史设计与实现记录。当前发行入口和运行协议见 [Unified CodeGraph 使用说明](unified-codegraph.md)。
+
 本页描述 `--tool-profile simple` 的公开界面。默认启动参数仍为 `legacy`，保留原 27 工具；两种配置互斥，不叠加完整工具集。源码与当前连接的 `tools/list` 是实际 schema 的依据，`graph_help(detail="schema")` 从当前注册对象读取字段。
 
 ## 配置与调查主线

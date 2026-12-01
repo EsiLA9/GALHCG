@@ -99,3 +99,66 @@ class CodeGraphStdioTests(unittest.IsolatedAsyncioTestCase):
             conflict = await self.call(second, "graph_edit", self.fixture, "revision_conflict")
             self.assertFalse(conflict["committed"])
             self.assertEqual(conflict["revision"], 1)
+
+    async def test_fixture_paging_moves_and_relocation_over_stdio(self):
+        async with Client(self.params, mode="legacy", raise_exceptions=False) as client:
+            preview = await self.call(client, "graph_edit", {**self.fixture, "preview": True})
+            self.assertFalse(preview["committed"])
+            self.assertEqual((await self.call(client, "graph_project", {"project_id": "demo"}))["modules"], [])
+            await self.call(client, "graph_edit", self.fixture)
+
+            async def call(tool, error=None, **arguments):
+                return await self.call(client, tool, {"project_id": "demo", **arguments}, error)
+
+            payments = await call("graph_search", query=["支付", "保存"], match="names", limit=1)
+            self.assertEqual([term["count"] for term in payments["ambiguous_terms"]], [3, 2])
+            scoped = await call("graph_search", query="保存", match="names", under="Authoring")
+            self.assertEqual([row["name"] for row in scoped["results"]], ["Definition Editing"])
+            self.assertTrue((await call("graph_search", query="commitCopy"))["results"])
+            self.assertFalse((await call("graph_search", query="commitCopy", match="names"))["results"])
+            children = await call("graph_inspect", name="Working Copy", view="children")
+            self.assertEqual(len(children["children"]), 2)
+            controller = "src/ui/large-controller.ts"
+            hits = await call("graph_read", path=controller, symbol="updateView")
+            self.assertEqual(hits["match_count"], 2)
+            await call("graph_read", "symbol_not_found", path=controller, symbol="No such word!")
+
+            invalid = await call("graph_edit", "name_conflict", revision=1, changes=[
+                {"op": "update", "name": "Content", "summary": "Must roll back."},
+                {"op": "create", "type": "Module", "name": "ｃｏｎｔｅｎｔ", "summary": "Duplicate"},
+            ])
+            self.assertEqual(invalid["operation"], 1)
+            original = await call("graph_inspect", name="Definition Editing")
+            result = await call("graph_edit", revision=1, changes=[
+                {"op": "rename", "name": "Definition Editing", "new_name": "Author Definition Editing"},
+                {"op": "move", "name": "Working Copy", "parent": "Content"},
+            ])
+            self.assertEqual(result["revision"], 2)
+            renamed = await call("graph_inspect", name="Author Definition Editing")
+            self.assertEqual(renamed["files"], original["files"])
+            self.assertEqual(renamed["aliases"], original["aliases"])
+            self.assertEqual(renamed["ancestors"], ["Content", "Working Copy"])
+            await call("graph_edit", "contains_cycle", revision=2, changes=[
+                {"op": "move", "name": "Content", "parent": "Working Copy"},
+            ])
+
+            owners = await call("graph_health", check="changed", path=controller)
+            owner = owners["results"][0]["name"]
+            reviewed = await call("graph_edit", revision=2, changes=[{"op": "review", "name": owner}])
+            self.assertEqual(reviewed["revision"], 3)
+            relocated = "src/ui/relocated-controller.ts"
+            (self.root / controller).rename(self.root / relocated)
+            lost = await call("graph_health", check="changed", path=controller)
+            self.assertEqual(lost["results"][0]["status"], "missing")
+            await call("graph_edit", revision=3, changes=[
+                {"op": "unmap", "name": owner, "path": controller},
+                {"op": "map", "name": owner, "path": relocated, "roles": ["implementation"]},
+            ])
+            fresh_path = await call("graph_health", check="changed", path=relocated)
+            self.assertEqual(fresh_path["results"][0]["status"], "unreviewed")
+            await call("graph_edit", "non_leaf", revision=4, changes=[{"op": "delete", "name": "Working Copy"}])
+            deletion = await call("graph_edit", preview=True, changes=[
+                {"op": "delete", "name": "Working Copy", "recursive": True},
+            ])
+            self.assertEqual(len(deletion["preview"][0]["nodes"]), 3)
+            self.assertTrue((self.root / relocated).exists())

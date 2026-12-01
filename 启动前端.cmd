@@ -9,10 +9,9 @@ if not exist ".venv\Scripts\python.exe" (
     exit /b 1
 )
 set "PYTHONPATH=%~dp0src"
-rem The data directory is the fixed default (~\.project-preview-mcp), shared by the
-rem frontend and every MCP client. Override only via the GALHCG_DATA_DIR variable.
+rem UI and stdio default to the same isolated CodeGraph database.
 echo Starting GALHCG frontend. Press Ctrl+C to stop.
-".venv\Scripts\python.exe" -m project_preview.ui_cli --registry-only %*
+".venv\Scripts\python.exe" -m project_preview ui %*
 set "FRONTEND_EXIT=%errorlevel%"
 popd
 if not "%FRONTEND_EXIT%"=="0" pause

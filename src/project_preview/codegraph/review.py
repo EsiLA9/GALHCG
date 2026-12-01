@@ -5,8 +5,8 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from ..file_state import capture_file_signature
 from ..filesystem import ProjectFiles
-from ..versions import capture_file_signature
 from .nodes import lookup_name, name_key
 from .paths import ProjectPaths, resolve_path
 from .projects import Projects

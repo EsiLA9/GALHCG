@@ -10,6 +10,7 @@ from pathlib import Path
 
 from project_preview.codegraph.paths import ProjectPaths, stored_file_path
 from project_preview.codegraph.projects import Projects
+from project_preview.codegraph.source_read import graph_read
 from project_preview.codegraph.store import CodeGraphError, Store
 
 
@@ -51,15 +52,14 @@ class CodeGraphProjectTests(unittest.TestCase):
         self.assertEqual([project["project_id"] for project in self.cli("list")], ["demo", "demo2"])
 
         projects = Projects(Store(self.data_dir))
-        paths = ProjectPaths(projects)
         for root in (self.demo, self.demo2):
             self.assertEqual(projects.match(root / "src")["project_id"], root.name)
-            result = paths.read_file(root.name, "src/Sample.txt")
-            self.assertEqual(result["lines"][0]["content"], root.name)
+            result = graph_read(projects, root.name, path="src/Sample.txt")
+            self.assertEqual(result["lines"][0]["text"], root.name)
         with self.assertRaisesRegex(CodeGraphError, "工作目录") as failure:
             projects.match(self.base)
         self.assertEqual(failure.exception.code, "unregistered_workspace")
-        self.assertEqual(paths.read_file("demo", ".galhcg/project.toml")["lines"][0]["content"],
+        self.assertEqual(graph_read(projects, "demo", path=".galhcg/project.toml")["lines"][0]["text"],
                          "ignored runtime configuration")
         (metadata / "project.toml").write_text("summary = 'changed on disk'", encoding="utf-8")
         self.assertEqual(self.cli("list")[0]["summary"], "")
@@ -105,9 +105,7 @@ class CodeGraphProjectTests(unittest.TestCase):
         self.assertEqual(failure.exception.code, "unknown_project")
         self.demo.rename(self.base / "offline")
         self.assertEqual(projects.get("demo")["revision"], 1)
-        with self.assertRaises(CodeGraphError) as failure:
-            ProjectPaths(projects).read_file("demo", "src/Sample.txt")
-        self.assertEqual(failure.exception.code, "root_unavailable")
+        self.assertEqual(graph_read(projects, "demo", path="src/Sample.txt")["error"], "root_unavailable")
 
     def test_ignored_noncanonical_and_missing_paths(self):
         projects = Projects(Store(self.data_dir))
@@ -126,9 +124,8 @@ class CodeGraphProjectTests(unittest.TestCase):
             "excluded.txt": "path_excluded",
         }
         for path, code in cases.items():
-            with self.subTest(path=path), self.assertRaises(CodeGraphError) as failure:
-                paths.read_file("demo", path)
-            self.assertEqual(failure.exception.code, code)
+            with self.subTest(path=path):
+                self.assertEqual(graph_read(projects, "demo", path=path)["error"], code)
         self.assertEqual(paths.resolve("demo", "src", directory=True)[0], "src")
         if os.name == "nt":
             self.assertEqual(paths.resolve("demo", r"src\sample.txt")[0], "src/Sample.txt")
@@ -146,9 +143,7 @@ class CodeGraphProjectTests(unittest.TestCase):
         if result.returncode:
             self.skipTest("本机无法创建目录联接")
         self.addCleanup(link.rmdir)
-        with self.assertRaises(CodeGraphError) as failure:
-            ProjectPaths(projects).read_file("demo", "linked/src/Sample.txt")
-        self.assertEqual(failure.exception.code, "path_outside")
+        self.assertEqual(graph_read(projects, "demo", path="linked/src/Sample.txt")["error"], "path_outside")
         with self.assertRaises(CodeGraphError):
             projects.add("junction", link, "Junction")
 
@@ -166,6 +161,9 @@ class CodeGraphProjectTests(unittest.TestCase):
         finally:
             connection.close()
         self.assert_old_database_untouched(database)
+        old_name = database.with_name("project-preview.sqlite3")
+        database.rename(old_name)
+        self.assert_old_database_untouched(old_name)
 
     def assert_old_database_untouched(self, database):
         before = hashlib.sha256(database.read_bytes()).digest()

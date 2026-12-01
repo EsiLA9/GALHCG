@@ -1,5 +1,7 @@
 # GALHCG Agent 维护指南
 
+> 历史设计与实现记录。当前发行入口和运行协议见 [Unified CodeGraph 使用说明](unified-codegraph.md)。
+
 本指南同时适用于 simple 与 legacy；以客户端当前注册的 schema 为准，不混用两套工具。复制到其他项目后可独立阅读，不依赖 GALHCG 仓库内的相对文档链接。工具名不含客户端前缀。
 
 仅在回填、纠错、删图、文件迁移或结构整理时按需阅读。日常查询使用客户 Agent 接入片段和工具 schema，不必加载本指南。安装到其他项目时，本文件放在目标项目根的 `.galhcg/agent-maintenance.md`。

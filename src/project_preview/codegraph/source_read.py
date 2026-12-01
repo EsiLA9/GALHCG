@@ -6,8 +6,8 @@ import time
 from contextlib import contextmanager
 from typing import BinaryIO
 
-from ..filesystem import ProjectFiles
-from ..versions import capture_file_signature
+from ..file_state import capture_file_signature
+from ..filesystem import ProjectFiles, ToolFailure
 from .paths import ProjectPaths, _path_error, resolve_path
 from .projects import Projects
 from .query import MAX_OUTPUT_BYTES, json_size, page, validate_window
@@ -185,17 +185,13 @@ def graph_read(
             raise CodeGraphError("invalid_input", "目录和批读的顶层不接受文件文本选项。")
         result = {"ok": True, "project_id": project_id, "live": True}
         if kind == "directory" and requests is None and isinstance(path, str):
-            relative, _ = resolve_path(files, path, directory=True)
-            if offset > 10_000:
-                raise CodeGraphError("scope_too_large", "目录分页超出单层浏览范围，请缩小目录。")
-            listing = files.browse(directory=relative, limit=limit, offset=offset)
-            if not listing["ok"]:
-                raise _path_error(listing["error"], listing["message"])
-            pagination = listing["pagination"]
-            if pagination["enumeration_limited"]:
-                raise CodeGraphError("scope_too_large", "目录项超过单层浏览上限，请缩小目录。")
-            return page({**result, "path": relative}, "entries", listing["entries"], offset=offset,
-                        more=pagination["has_more"], budget=output_budget)
+            relative, absolute = resolve_path(files, path, directory=True)
+            try:
+                entries = files.list_directory(relative, absolute)
+            except ToolFailure as exc:
+                raise _path_error(exc.code, exc.message) from exc
+            return page({**result, "path": relative}, "entries", entries[offset:offset + limit], offset=offset,
+                        more=offset + limit < len(entries), budget=output_budget)
         if kind == "batch" and path is None and isinstance(requests, list) and 1 <= len(requests) <= 12:
             items = []
             for index, request in enumerate(requests[offset:offset + limit], offset):

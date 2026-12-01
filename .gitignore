@@ -29,9 +29,7 @@
 !/src/project_preview/static/
 /src/project_preview/static/*
 !/src/project_preview/static/app.css
-!/src/project_preview/static/app.js
 !/src/project_preview/static/dev-reload.js
-!/src/project_preview/static/index.html
 !/src/project_preview/static/codegraph.html
 !/src/project_preview/static/codegraph.css
 !/src/project_preview/static/codegraph-workspace.js
@@ -71,10 +69,8 @@
 # Reusable test code only. Reports, traces and screenshots stay local.
 !/verification/
 /verification/*
-!/verification/accept_stage1.py
-!/verification/evaluate_progressive_interface.py
-!/verification/progressive_fixture.py
 !/verification/codegraph-browser.cjs
+!/verification/codegraph-live.py
 
 # Unified CodeGraph reference contracts and fixed acceptance inputs.
 !/GALHCG-Unified-CodeGraph-Tasks/
