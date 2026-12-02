@@ -68,3 +68,9 @@
 先为整次观察确定介绍位置与阅读块顺序，再按预算分页。续页可重述主题、必要章节名和条目归属，完整摘要、关系理由及映射各自只发一次。主动概念无映射时明确提示，预算延迟的映射通过续读取得。
 
 V01-R1 的真实 stdio 对照见[修订前](../fixture/galhcg-reading-before.txt)和[修订后](../fixture/galhcg-reading-after.txt)。两份记录使用相同的隔离图和请求，末段还加入了用于验证父子焦点与共享关系的合成节点。从项目根运行 `python verification/codegraph-live.py --observe-reading` 可重跑这条阅读路径。
+
+## V02 纯图认知验收结果
+
+2026-12-02，两个未继承项目历史的 Agent 分别通过实际 MCP 读取 `galhcg@3` 与 `aronaclicker@18`。各用六次调用完成四题，职责分工、关系方向及理由、源码定位和运行事实的证据边界均得到满分。调用方未打开源码，评分人另行核对当前实现。三项重点证据是 GALHCG 的 Shared Requests 到 Atomic Editing、ACProgram 的 PackageLibrary 到 PackManager，以及 ACProgram 启动恢复已采用组合的路径。
+
+`galhcg@3` 的环顾缺少项目介绍。使用本地项目登记入口人工补齐后，第三个独立会话用四次调用复验 `galhcg@4`。它从根读出审阅台和 MCP 的分工，继续沿图确认两端经过同一业务入口转入版本化批次。复验只覆盖根说明受影响的题目。V02 通过，可开始验证 V04 的最近阅读规则。客户端传给模型的内容与 Token 对照留在 V05。
