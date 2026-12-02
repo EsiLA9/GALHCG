@@ -5,6 +5,7 @@ import json
 import logging
 import mimetypes
 import webbrowser
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from urllib.parse import urlsplit
@@ -42,8 +43,10 @@ def local_handler(session_token: str, *, page_name: str, assets: set[str], dispa
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; "
                              "script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
-            self.end_headers()
-            self.wfile.write(body)
+            # Switching a browser instance cancels its reads while a response may still be writing.
+            with suppress(BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                self.end_headers()
+                self.wfile.write(body)
 
         def _json(self, result: dict, status: int = 200) -> None:
             self._send(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),

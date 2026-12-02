@@ -8,7 +8,7 @@ from .protocol import invoke
 
 
 ASSETS = {"app.css", "codegraph.css", "codegraph-workspace.js", "graph-view.js", "source-view.js",
-          "graph-editor.js", "graph-health.js"}
+          "graph-editor.js", "graph-health.js", "browse-instances.js"}
 ROUTES = {"/api/" + name: "graph_" + name for name in ("project", "search", "inspect", "read", "edit", "health")}
 
 

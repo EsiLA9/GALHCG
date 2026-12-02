@@ -1,5 +1,16 @@
 # 检查器与文件预览
 
+## 当前审阅台的概念与源码切换
+
+以下约定适用于 [codegraph.html](../../src/project_preview/static/codegraph.html)。右侧沿用固定的检查器与滚动宿主。概念区和源码区是两种显示状态，源码显示在同一栏顶部。打开源码时保留概念内容、滚动位置和触发按钮；返回时恢复原位置与焦点。触发按钮已移除时回到当前概念标题或工具栏源码按钮。选择其他概念后直接显示目标详情。
+
+源码区保留路径、定位词和源码行容器。路径与符号按钮共用入口。读取结果、行号候选与翻页在该区域独立更新，旧请求在关闭、切换来源或切项目后失效。查看关联概念用独立操作，保留每条映射的角色、定位词和说明。点概念进入右栏检查器，继续读取与继续查映射各有分页。
+
+跨区的返回点由实际调用方提供。图健康或显式复核打开源码时，保留工具表单、已读结果和滚动，回到原来的文件按钮。切项目会清空项目域上下文。实现见 [source-view.js](../../src/project_preview/static/source-view.js) 和 [codegraph-workspace.js](../../src/project_preview/static/codegraph-workspace.js)。
+
+## 旧审阅台记录
+
+
 以下为源码核对的现状。检查器的固定宿主见 [index.html](../../src/project_preview/static/index.html)，渲染与选择入口见 [app.js](../../src/project_preview/static/app.js)，表面、源码区与浮层尺寸见 [app.css](../../src/project_preview/static/app.css)。
 
 ## 审阅区

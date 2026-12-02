@@ -10,45 +10,89 @@
     <script type="module" src="/assets/codegraph-workspace.js"></script>
   </head>
   <body>
-    <div class="app-shell">
-      <header class="topbar" id="workbench-toolbar" data-density="compact" aria-label="审阅台工具栏">
-        <div class="ribbon">
-          <div class="ribbon-group" role="group" aria-label="项目">
-            <select id="project-select" aria-label="当前项目" disabled></select>
-            <span class="top-meta" id="project-meta"></span>
-            <button class="ribbon-tool" id="project-reload" type="button">重读项目</button>
+    <div class="app-shell codegraph-workbench">
+      <header class="topbar" id="workbench-toolbar" aria-label="审阅台工具栏">
+        <div class="workbench-ribbon" data-density="expanded">
+          <div class="ribbon">
+            <div class="ribbon-group" role="group" aria-labelledby="ribbon-project-label">
+              <div class="ribbon-tools">
+                <button class="ribbon-tool ribbon-tool-large" id="project-reload" type="button"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6M20 4v7h-7"></path></svg>重读项目</button>
+                <select id="project-select" aria-label="当前项目" disabled></select>
+              </div>
+              <span class="ribbon-label" id="ribbon-project-label">项目</span>
+            </div>
+            <div class="ribbon-group" role="group" aria-labelledby="ribbon-graph-label">
+              <div class="ribbon-tools">
+                <button class="ribbon-tool ribbon-tool-large" id="focus-selected" type="button" disabled><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5m0 6v5h-5M4 15v5h5m0-8h6m-3-3v6"></path></svg>聚焦所选节点</button>
+                <button class="ribbon-tool ribbon-tool-large" id="show-structure" type="button" hidden><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l-7 7 7 7m-7-7h16"></path></svg>返回项目结构</button>
+                <div class="ribbon-stack">
+                  <button class="ribbon-tool" id="create-node" type="button" disabled><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM9 12h6m-3-3v6"></path></svg>新增节点</button>
+                  <button class="ribbon-tool" id="graph-health" type="button" disabled><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-6 4 12 3-6h4"></path></svg>图健康</button>
+                </div>
+              </div>
+              <span class="ribbon-label" id="ribbon-graph-label">工程图</span>
+            </div>
+            <div class="ribbon-group" role="group" aria-labelledby="ribbon-source-label">
+              <div class="ribbon-tools">
+                <button class="ribbon-tool ribbon-tool-large" id="source-open" type="button" disabled><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4m-8 5-2 2 2 2m4-4 2 2-2 2"></path></svg>打开源码</button>
+              </div>
+              <span class="ribbon-label" id="ribbon-source-label">源码</span>
+            </div>
+            <div class="ribbon-group" role="group" aria-labelledby="ribbon-layout-label">
+              <label class="ribbon-tool">
+                <svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM8 5v14m8-14v14"></path></svg>
+                <select id="layout-select" aria-label="浏览布局">
+                  <option value="three">三栏</option><option value="browse">双栏查阅</option><option value="focus">专注正文</option>
+                </select>
+              </label>
+              <span class="ribbon-label" id="ribbon-layout-label">工作区</span>
+            </div>
           </div>
-          <div class="ribbon-group" role="group" aria-label="工作区">
-            <button class="ribbon-tool" id="focus-selected" type="button" disabled>聚焦所选节点</button>
-            <button class="ribbon-tool" id="show-structure" type="button" hidden>返回项目结构</button>
-            <button class="ribbon-tool" id="source-open" type="button" disabled>打开源码</button>
-            <div class="ribbon-tools" id="workspace-actions"></div>
-          </div>
-          <span id="workspace-message" class="top-meta" role="status"></span>
+          <div class="ribbon-grip" role="separator" tabindex="0" aria-label="工具栏高度" aria-orientation="horizontal"
+               aria-valuemin="0" aria-valuemax="1" aria-valuenow="1" aria-valuetext="展开" title="向上拖动收起，向下拖动展开"></div>
         </div>
+        <nav class="workbench-viewbar" aria-label="浏览实例">
+          <div class="instance-tabs" id="instance-tabs" role="tablist" aria-label="浏览实例"></div>
+          <button type="button" class="instance-new" id="instance-new" disabled>＋ 新建实例</button>
+        </nav>
       </header>
-      <main class="workspace" id="workspace">
+      <div class="workbench-empty" id="workspace-empty" hidden>请选择项目或新建实例。</div>
+      <main class="workspace" id="workspace" data-layout="three" role="tabpanel" hidden>
         <aside class="panel navigator" id="concept-navigator" aria-label="概念导航">
-          <div class="panel-heading nav-heading"><h2>概念目录</h2></div>
-          <form id="concept-search-form">
-            <div class="search-wrap">
-              <span class="search-icon" aria-hidden="true">⌕</span>
-              <input id="concept-search" type="search" placeholder="搜索工程词汇…" aria-label="搜索工程词汇" autocomplete="off">
+          <nav class="workbench-rail" aria-label="目录工具">
+            <button type="button" id="nav-directory" aria-label="查看概念目录" title="概念目录" aria-pressed="true"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3zM3 8V5h6"></path></svg></button>
+            <button type="button" id="nav-search" aria-label="搜索目录" title="搜索目录" aria-pressed="false"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-2 5 6 6"></path></svg></button>
+          </nav>
+          <div class="navigator-body">
+            <div class="panel-heading nav-heading"><h2>概念目录</h2></div>
+            <form id="concept-search-form">
+              <div class="search-wrap">
+                <svg class="workbench-icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-2 5 6 6"></path></svg>
+                <input id="concept-search" type="search" placeholder="搜索工程词汇…" aria-label="搜索工程词汇" autocomplete="off">
+              </div>
+              <div class="nav-subline">
+                <select id="search-match" aria-label="检索字段"><option value="all">全部</option><option value="names">名称与别名</option></select>
+                <button class="text-button" type="submit">搜索</button>
+                  <button class="text-button" type="button" id="search-new" aria-label="在新实例中搜索" title="在新实例中搜索">新实例搜索</button>
+                <button class="text-button" type="button" id="clear-search" hidden>返回目录</button>
+              </div>
+            </form>
+            <div class="directory-scroll">
+              <nav id="concept-tree" class="tree-scroll" tabindex="0" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
+              <section id="search-results" class="tree-scroll" tabindex="0" aria-label="检索结果" hidden>
+                <p id="search-status" class="tree-message" role="status"></p>
+                <div id="search-items"></div>
+                <button type="button" id="search-more" class="text-button" hidden>更多候选</button>
+              </section>
+              <div class="directory-thumb" aria-hidden="true" hidden></div>
             </div>
-            <div class="nav-subline">
-              <select id="search-match" aria-label="检索字段"><option value="all">全部</option><option value="names">名称与别名</option></select>
-              <button class="text-button" type="submit">搜索</button>
-              <button class="text-button" type="button" id="clear-search" hidden>返回目录</button>
-            </div>
-          </form>
-          <nav id="concept-tree" class="tree-scroll" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
-          <section id="search-results" class="tree-scroll" aria-label="检索结果" hidden>
-            <p id="search-status" class="tree-message" role="status"></p>
-            <div id="search-items"></div>
-            <button type="button" id="search-more" class="text-button" hidden>更多候选</button>
-          </section>
+          </div>
         </aside>
-        <div class="pane-grip" id="navigator-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="概念目录宽度"></div>
+        <div class="pane-grip" id="navigator-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="概念目录宽度" aria-controls="concept-navigator" title="拖动调整宽度，双击恢复">
+          <svg class="pane-grip-shape" viewBox="0 0 6 32" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M1.2 .5 Q.5 .5 .5 1.4 V30.6 Q.5 31.5 1.2 31.5 H1.6 Q2.2 31.5 2.7 30.5 L5.1 25 Q5.5 24.1 5.5 23 V9 Q5.5 7.9 5.1 7 L2.7 1.5 Q2.2 .5 1.6 .5 Z"></path>
+          </svg>
+        </div>
         <section class="panel map-panel" id="map-panel" aria-label="工程图">
           <div class="map-toolbar">
             <div class="map-title-group">
@@ -65,30 +109,46 @@
           <div class="graph-scroll">
             <div class="graph-stage" id="graph-stage" role="region" tabindex="0" aria-label="可平移的图形画布">
               <div class="codegraph-canvas" id="graph-canvas">
-                <svg class="graph-links" id="graph-links" aria-hidden="true">
-                  <defs><marker id="codegraph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9"></path></marker></defs>
-                  <g id="graph-edges"></g>
-                </svg>
-                <div class="graph-nodes" id="graph-nodes"></div>
+                <div class="codegraph-layer">
+                  <svg class="graph-links" id="graph-links" aria-hidden="true">
+                    <defs><marker id="codegraph-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1L9 5L1 9"></path></marker></defs>
+                    <g id="graph-edges"></g>
+                  </svg>
+                  <div class="graph-nodes" id="graph-nodes"></div>
+                </div>
               </div>
             </div>
           </div>
-          <div class="graph-status"><span id="graph-completeness"></span><span class="graph-pan-hint">拖动空白处平移</span></div>
+          <div class="graph-status"><span id="graph-completeness"></span><span class="graph-pan-hint">拖动空白处平移 · Ctrl＋滚轮缩放</span></div>
         </section>
-        <div class="pane-grip" id="inspector-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="检查器宽度"></div>
+        <div class="pane-grip" id="inspector-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="检查器宽度" aria-controls="node-inspector" title="拖动调整宽度，双击恢复">
+          <svg class="pane-grip-shape" viewBox="0 0 6 32" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M1.2 .5 Q.5 .5 .5 1.4 V30.6 Q.5 31.5 1.2 31.5 H1.6 Q2.2 31.5 2.7 30.5 L5.1 25 Q5.5 24.1 5.5 23 V9 Q5.5 7.9 5.1 7 L2.7 1.5 Q2.2 .5 1.6 .5 Z"></path>
+          </svg>
+        </div>
         <aside class="panel inspector" id="node-inspector" aria-label="概念与文件检查器">
           <div class="inspector-scroll" id="inspector-scroll">
             <div class="inspector-empty" id="inspector-empty"><h2>检查器</h2><p>选择节点查看摘要、邻域和源码入口。</p></div>
             <div id="concept-inspector" hidden></div>
-            <section class="source-inspector" id="source-inspector" aria-label="源码阅读" hidden>
+            <section class="source-inspector" id="source-inspector" aria-labelledby="source-title" hidden>
+              <div class="source-heading">
+                <h2 id="source-title" tabindex="-1">源码阅读</h2>
+                <button type="button" class="quiet-button" id="source-close">返回检查器</button>
+              </div>
               <form id="source-form" class="codegraph-source-form">
                 <label>路径 <input name="path" required></label>
                 <label>定位词 <input name="symbol"></label>
                 <div class="source-actions">
                   <button type="submit" class="quiet-button">读取</button>
-                  <button type="button" class="text-button" id="source-close">关闭</button>
+                  <button type="button" class="quiet-button" id="source-mappings-open" disabled>查看关联概念</button>
+                  <button type="button" class="quiet-button" id="source-match-back" hidden>返回匹配位置</button>
                 </div>
               </form>
+              <section id="source-mappings" aria-label="关联概念" hidden>
+                <p id="source-mappings-status" class="section-hint" role="status"></p>
+                <div id="source-mapping-items"></div>
+                <button type="button" id="source-mappings-more" class="text-button" hidden>更多关联概念</button>
+              </section>
               <p class="section-hint" id="source-status" role="status"></p>
               <div id="source-candidates"></div>
               <div id="source-lines" class="source-lines" tabindex="0" hidden></div>
@@ -96,7 +156,12 @@
             </section>
           </div>
         </aside>
+        <section id="instance-content" class="panel instance-content" hidden></section>
       </main>
+      <footer class="workbench-status">
+        <span id="workspace-message" class="top-meta" role="status"></span>
+        <span class="top-meta" id="project-meta"></span>
+      </footer>
       <div id="workspace-dialogs"></div>
     </div>
   </body>

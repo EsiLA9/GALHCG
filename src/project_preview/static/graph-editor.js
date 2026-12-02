@@ -1,10 +1,10 @@
-import {button, element} from "./graph-view.js";
+import {button, element, restoreFocus} from "./graph-view.js";
 
 const labels = {create: "新增节点", node: "编辑节点", delete: "删除节点", link: "添加关系", unlink: "移除关系", map: "添加或更新映射", unmap: "解绑源码"};
 const roleChoices = ["contract", "implementation", "consumer", "test", "documentation"];
 const split = value => value.split(",").map(item => item.trim()).filter(Boolean);
 
-export function graphEditor({host, call, revision, committed}) {
+export function graphEditor({host, call, revision, committed, fallbackFocus}) {
   const dialog = element("dialog", "codegraph-dialog");
   dialog.setAttribute("aria-labelledby", "graph-editor-title");
   const title = element("h2");
@@ -18,7 +18,7 @@ export function graphEditor({host, call, revision, committed}) {
   const actions = element("div", "codegraph-actions");
   const submit = element("button", "quiet-button", "提交");
   submit.type = "submit";
-  const close = button("取消", () => { if (canLeave()) dialog.close(); });
+  const close = button("取消", () => canLeave(), "quiet-button");
   const recheck = button("对照当前修订", reconcile);
   const adopt = button("采用当前修订", () => {
     if (!draft?.comparison) return;
@@ -30,9 +30,11 @@ export function graphEditor({host, call, revision, committed}) {
   });
   recheck.hidden = true;
   adopt.hidden = true;
-  actions.append(submit, close, recheck, adopt);
+  actions.append(submit, recheck, adopt);
   form.append(fields, message, preview, actions);
-  dialog.append(title, form);
+  const header = element("div", "codegraph-dialog-header");
+  header.append(title, close);
+  dialog.append(header, form);
   host.append(dialog);
   let draft = null;
 
@@ -148,8 +150,9 @@ export function graphEditor({host, call, revision, committed}) {
   }
 
   function open(action, card, context = {}) {
-    if (!canLeave()) return;
-    draft = {action, card, revision: card?.revision ?? revision(), dirty: false, busy: false, preview: null};
+    const origin = document.activeElement;
+    if (!canLeave(false)) return false;
+    draft = {action, card, origin, revision: card?.revision ?? revision(), dirty: false, busy: false, preview: null};
     title.textContent = labels[action] + (card && action !== "create" ? " · " + card.name : "");
     fields.replaceChildren();
     message.textContent = "";
@@ -160,15 +163,22 @@ export function graphEditor({host, call, revision, committed}) {
     submit.disabled = false;
     draft.read = action === "create" || action === "node" ? nodeFields(action, card) : specialized(action, card, context);
     dialog.show();
-    fields.querySelector("input, textarea, select")?.focus();
+    restoreFocus(fields.querySelector("input, textarea, select"), close);
+    return true;
   }
 
-  function canLeave() {
+  function finish(restore) {
+    const origin = draft?.origin;
+    draft = null;
+    dialog.close();
+    if (restore) restoreFocus(origin, ...fallbackFocus());
+  }
+
+  function canLeave(restore = true) {
     if (!dialog.open || !draft) return true;
     if (draft.busy) return false;
     if (draft.dirty && !window.confirm("有未提交的图编辑。确定丢弃草稿并继续？")) return false;
-    dialog.close();
-    draft = null;
+    finish(restore);
     return true;
   }
 
@@ -192,12 +202,18 @@ export function graphEditor({host, call, revision, committed}) {
       adopt.hidden = false;
       message.textContent = "请对照最新图内容，再选择是否采用当前修订。";
     } catch (error) {
-      message.textContent = error.message;
+      if (draft === active) message.textContent = error.message;
     }
   }
 
   form.addEventListener("input", changed);
   dialog.addEventListener("cancel", event => { event.preventDefault(); canLeave(); });
+  dialog.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      canLeave();
+    }
+  });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const active = draft;
@@ -207,7 +223,7 @@ export function graphEditor({host, call, revision, committed}) {
     const required = changes.some(change => change.op === "delete" || change.op === "move");
     const requestPreview = required && !active.preview;
     active.busy = true;
-    submit.disabled = true;
+    submit.disabled = close.disabled = true;
     fields.inert = true;
     try {
       const result = await call("edit", {revision: active.revision, changes, ...(requestPreview ? {preview: true} : {})});
@@ -219,8 +235,7 @@ export function graphEditor({host, call, revision, committed}) {
         message.textContent = "核对影响后确认提交。";
         submit.textContent = "确认提交";
       } else if (result.committed) {
-        draft = null;
-        dialog.close();
+        finish(true);
         await committed(result, changes);
       }
     } catch (error) {
@@ -232,7 +247,7 @@ export function graphEditor({host, call, revision, committed}) {
       }
     } finally {
       active.busy = false;
-      submit.disabled = false;
+      submit.disabled = close.disabled = false;
       fields.inert = false;
     }
   });

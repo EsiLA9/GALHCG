@@ -1,4 +1,4 @@
-import {button, element} from "./graph-view.js";
+import {button, element, restoreFocus} from "./graph-view.js";
 
 const fileStates = {
   unchanged: "与基线相同", changed: "内容已变化", unreviewed: "没有复核基线",
@@ -10,7 +10,7 @@ const problemLabels = {
 };
 const counts = {modules: "模块", concepts: "概念", unreviewed_concepts: "未复核概念", relations: "横向关系", mappings: "源码映射"};
 
-export function graphHealthPanel({host, call, selected, select, committed, showFile}) {
+export function graphHealthPanel({host, call, selected, select, committed, showFile, fallbackFocus}) {
   const panel = element("dialog", "codegraph-dialog codegraph-health-dialog");
   const title = element("h2", "", "图健康与复核");
   title.id = "graph-health-title";
@@ -19,16 +19,36 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
   status.setAttribute("role", "status");
   const content = element("div");
   const controls = element("div", "codegraph-actions");
-  const close = button("关闭", reset);
-  panel.append(title, controls, status, content, close);
+  const close = button("关闭", () => reset(), "quiet-button");
+  const header = element("div", "codegraph-dialog-header");
+  header.append(title, close);
+  panel.append(header, controls, status, content);
   host.append(panel);
   let sequence = 0;
   let query = null;
+  let origin = null;
+  let busy = false;
 
-  function reset() {
+  function reset(restore = true) {
     sequence++;
     query = null;
+    if (panel.open) panel.close();
+    if (restore && origin) restoreFocus(origin, ...fallbackFocus());
+    origin = null;
+  }
+
+  function browseFile(path) {
+    if (busy) return;
+    const trigger = document.activeElement;
+    const scroll = panel.scrollTop;
+    const resume = () => {
+      if (!origin) return;
+      if (!panel.open) panel.show();
+      panel.scrollTop = scroll;
+      restoreFocus(trigger, close);
+    };
     panel.close();
+    if (!showFile(path, "", {origin: trigger, resume})) resume();
   }
 
   function show(titleText) {
@@ -37,11 +57,13 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
     controls.replaceChildren();
     content.replaceChildren();
     if (!panel.open) panel.show();
+    panel.scrollTop = 0;
+    restoreFocus(close);
   }
 
   function renderRow(row) {
     if ("status" in row) {
-      const entry = button(row.path, () => showFile(row.path), "codegraph-entry");
+      const entry = button(row.path, () => browseFile(row.path), "codegraph-entry");
       entry.append(element("small", "", [row.name, fileStates[row.status] || row.status,
         row.reviewed_at ? "复核于 " + row.reviewed_at : "节点未复核"].join(" · ")));
       return entry;
@@ -68,7 +90,7 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
       }
       if (data.check === "attention") {
         for (const row of data.results) {
-          const entry = button(row.name, () => { reset(); void select(row.name); }, "codegraph-entry");
+          const entry = button(row.name, () => void select(row.name), "codegraph-entry");
           const reasons = [];
           if (row.children) reasons.push(row.children + " 个直属子项");
           if (row.depth) reasons.push("第 " + row.depth + " 层");
@@ -100,6 +122,7 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
   }
 
   function open() {
+    origin = document.activeElement;
     show("图健康");
     const details = element("details");
     details.append(element("summary", "text-button", "详细检查"));
@@ -130,6 +153,7 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
   }
 
   async function review(card) {
+    origin = document.activeElement;
     show("复核 " + card.name);
     const own = ++sequence;
     query = null;
@@ -138,18 +162,21 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
     try {
       const plan = await call("edit", {revision: card.revision, preview: true, changes});
       if (own !== sequence || !plan) return;
-      for (const path of plan.preview[0].paths) content.append(button(path, () => showFile(path), "codegraph-entry"));
+      for (const path of plan.preview[0].paths) content.append(button(path, () => browseFile(path), "codegraph-entry"));
       status.textContent = "核对实际源码与节点内容后，记录本次复核。";
       const submit = button("记录本次复核", async () => {
-        submit.disabled = true;
+        busy = true;
+        submit.disabled = close.disabled = true;
         try {
           const result = await call("edit", {revision: plan.revision, changes});
           if (own !== sequence || !result) return;
-          reset();
           await committed(result, changes);
+          if (own === sequence) reset();
         } catch (error) {
           if (own === sequence) status.textContent = error.message;
-          submit.disabled = false;
+        } finally {
+          busy = false;
+          submit.disabled = close.disabled = false;
         }
       }, "quiet-button");
       controls.append(submit);
@@ -157,6 +184,14 @@ export function graphHealthPanel({host, call, selected, select, committed, showF
       if (own === sequence) status.textContent = error.message;
     }
   }
-  panel.addEventListener("cancel", event => { event.preventDefault(); reset(); });
-  return {open, review, reset, refresh() { if (panel.open && query) void load(query); }};
+  panel.addEventListener("cancel", event => { event.preventDefault(); if (!busy) reset(); });
+  panel.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (!busy) reset();
+    }
+  });
+  return {open, review, reset, isOpen: () => panel.open, isBusy: () => busy,
+    refresh() { if (panel.open && query) void load(query); }};
+
 }

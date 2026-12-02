@@ -12,7 +12,41 @@ export function button(text, action, className = "text-button") {
   return node;
 }
 
+export function restoreFocus(...targets) {
+  for (const target of targets) {
+    if (!target?.isConnected || target.disabled || !target.getClientRects().length) continue;
+    target.focus({preventScroll: true});
+    if (document.activeElement === target) return;
+  }
+}
+
+function cardText(host) {
+  const heading = element("span", "graph-card-head");
+  const title = element("strong", "graph-card-name");
+  const type = element("span", "graph-card-type");
+  const summary = element("span", "graph-card-sub");
+  heading.append(title, type);
+  host.append(heading, summary);
+  return {title, type, summary};
+}
+
 const svg = "http://www.w3.org/2000/svg";
+export function workbenchIcon(path) {
+  const art = document.createElementNS(svg, "svg");
+  art.setAttribute("class", "workbench-icon");
+  art.setAttribute("viewBox", "0 0 24 24");
+  art.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(svg, "path");
+  line.setAttribute("d", path);
+  art.append(line);
+  return art;
+}
+
+const chevron = () => workbenchIcon("M9 5l7 7-7 7");
+const treeIcons = {
+  Module: "M3 6h6l2 2h10v11H3z",
+  Concept: "M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4",
+};
 const edgeNames = {parent: "父节点", children: "子节点", used_by: "被依赖", depends_on: "依赖", related_to: "相关", files: "源码"};
 
 export function graphView({call, select, showFile, report, revision, useRevision}) {
@@ -29,9 +63,23 @@ export function graphView({call, select, showFile, report, revision, useRevision
   const graphCards = new Map();
   let current = null;
   let selected = null;
-  let loading = false;
-  let structureScroll = [0, 0];
-  const structure = structureGraph({stage, canvas, cards, edges, call, select, showFile, revision, useRevision,
+  let loading = null;
+  let zoom = 1;
+
+  function retainViewport(left = stage.scrollLeft, top = stage.scrollTop) {
+    canvas.style.setProperty("--viewport-left", left + "px");
+    canvas.style.setProperty("--viewport-top", top + "px");
+  }
+  stage.addEventListener("scroll", () => retainViewport(), {passive: true});
+
+  function setViewport(scale, left, top) {
+    retainViewport(left, top);
+    zoom = scale;
+    canvas.style.setProperty("--graph-zoom", zoom);
+    stage.scrollTo(left, top);
+  }
+
+  const structure = structureGraph({canvas, cards, edges, call, select, showFile, revision, useRevision, retainViewport,
     visible: () => !current, selected: () => selected});
 
   function mark(name) {
@@ -46,40 +94,71 @@ export function graphView({call, select, showFile, report, revision, useRevision
     structure.mark(name);
   }
 
+  function updateTreeDepth(item, depth) {
+    item.firstElementChild.style.setProperty("--tree-depth", depth);
+    for (const child of item.lastElementChild.children) {
+      if (child.firstElementChild?.classList.contains("tree-row")) updateTreeDepth(child, depth + 1);
+    }
+  }
+
+  function putTreeRow(list, item) {
+    list.append(item);
+    const parent = list.previousElementSibling;
+    updateTreeDepth(item, parent ? Number(parent.style.getPropertyValue("--tree-depth")) + 1 : 0);
+  }
+
+  const treeCount = list => list.querySelectorAll(":scope > li > .tree-row").length;
+
+  async function restorePages(list, target, live) {
+    while (live() && treeCount(list) < target) {
+      const more = list.lastElementChild?.querySelector(".tree-load-more");
+      if (!more || !await more.resumePage()) break;
+    }
+  }
+
   function appendTree(list, entries) {
     for (const entry of entries) {
       if (treeRows.has(entry.name)) {
         const known = treeRows.get(entry.name).parentElement;
-        if (!known.isConnected) list.append(known);
+        if (!known.isConnected) putTreeRow(list, known);
         continue;
       }
       const item = element("li");
       const row = element("div", "tree-row");
       const children = element("ul", "tree-list");
-      const toggle = button("▸", async () => {
+      const toggle = button("", async () => {
         if (toggle.getAttribute("aria-expanded") === "true") {
           toggle.setAttribute("aria-expanded", "false");
-          toggle.textContent = "▸";
           children.hidden = true;
           return;
         }
-        toggle.setAttribute("aria-expanded", "true");
-        toggle.textContent = "▾";
-        children.hidden = false;
-        if (!children.dataset.loaded) await loadChildren(0);
+        await openBranch();
       }, "tree-toggle");
+      toggle.append(chevron());
       toggle.setAttribute("aria-label", "展开或收起 " + entry.name);
       toggle.setAttribute("aria-expanded", "false");
       toggle.classList.toggle("empty", !entry.has_children);
       const choose = button("", () => select(entry.name), "tree-select");
-      choose.append(element("span", "tree-name", entry.name));
+      choose.append(workbenchIcon(treeIcons[entry.type] || treeIcons.Concept), element("span", "tree-name", entry.name));
+      row.dataset.type = entry.type || "Concept";
       choose.title = entry.summary;
       row.append(toggle, choose);
       row.treeEntry = entry;
+      row.restoreBranch = async (count, live) => {
+        await openBranch();
+        if (live()) await restorePages(children, count, live);
+      };
       treeRows.set(entry.name, row);
       item.append(row, children);
       children.hidden = true;
-      list.append(item);
+      putTreeRow(list, item);
+
+      async function openBranch() {
+        if (toggle.classList.contains("empty")) return;
+        toggle.setAttribute("aria-expanded", "true");
+        children.hidden = false;
+        if (!children.dataset.loaded) await loadChildren(0);
+      }
 
       async function loadChildren(offset, more) {
         if (more) more.disabled = true;
@@ -90,10 +169,14 @@ export function graphView({call, select, showFile, report, revision, useRevision
           more?.parentElement.remove();
           appendTree(children, result.children);
           children.dataset.loaded = "true";
-          if (!result.children.length && offset === 0) toggle.classList.add("empty");
+          if (!result.children.length && offset === 0) {
+            if (document.activeElement === toggle) restoreFocus(choose);
+            toggle.classList.add("empty");
+          }
           if (result.next_offset !== null) {
             addMore(children, "更多子节点", control => loadChildren(result.next_offset, control));
           }
+          return true;
         } catch (error) {
           report(error);
           if (more) more.disabled = false;
@@ -107,14 +190,15 @@ export function graphView({call, select, showFile, report, revision, useRevision
 
   function addMore(list, text, next) {
     const item = element("li");
-    const control = button(text, () => next(control), "text-button tree-load-more");
+    const control = button(text, () => control.resumePage(), "text-button tree-load-more");
+    control.resumePage = () => next(control);
     item.append(control);
     list.append(item);
   }
 
   function setRoots(project, loadMore, offset = 0, oldControl = null) {
     oldControl?.parentElement.remove();
-    appendTree(roots, project.modules.map(row => ({...row, has_children: true})));
+    appendTree(roots, project.modules.map(row => ({...row, type: "Module", has_children: true})));
     if (project.next_offset !== null) {
       addMore(roots, "更多顶层模块", control => loadMore(project.next_offset, control));
     }
@@ -131,14 +215,14 @@ export function graphView({call, select, showFile, report, revision, useRevision
     if (!node) {
       node = button("", () => data.path ? showFile(data.path) : select(data.name), "graph-card");
       node.dataset.name = data.name || "";
-      node.append(element("span", "graph-card-type"), element("strong", "graph-card-name"), element("span", "graph-card-sub"));
+      node.cardText = cardText(node);
       graphCards.set(key, node);
       cards.append(node);
     }
     node.classList.toggle("file-node", Boolean(data.path));
-    node.children[0].textContent = role || data.type;
-    node.children[1].textContent = data.name || data.path;
-    node.children[2].textContent = data.note || data.summary || "";
+    node.cardText.title.textContent = data.name || data.path;
+    node.cardText.type.textContent = role || data.type;
+    node.cardText.summary.textContent = data.note || data.summary || "";
     node.title = [data.summary, data.note].filter(Boolean).join("\n");
     node.style.left = x + "px";
     node.style.top = y + "px";
@@ -146,6 +230,7 @@ export function graphView({call, select, showFile, report, revision, useRevision
 
   function draw() {
     if (!current) return;
+    retainViewport();
     const desired = new Set();
     const left = ["parent", "used_by"];
     const right = ["children", "depends_on", "related_to", "files"];
@@ -186,17 +271,15 @@ export function graphView({call, select, showFile, report, revision, useRevision
         graphCards.delete(key);
       }
     }
-    canvas.style.width = "822px";
-    canvas.style.height = (height + 24) + "px";
+    canvas.style.setProperty("--graph-width", "822px");
+    canvas.style.setProperty("--graph-height", (height + 24) + "px");
     mark(selected);
   }
 
-  function center(card, recenter = true) {
-    if (!current) {
-      structureScroll = [stage.scrollLeft, stage.scrollTop];
-      structure.clearPaint();
-    }
-    current = {...card, parent: card.parent ? [{name: card.parent}] : [], offsets: {}};
+  function center(card) {
+    retainViewport();
+    if (!current) structure.clearPaint();
+    current = {...card, parent: card.parent ? [{name: card.parent}] : [], offsets: {}, pages: {}};
     for (const group of ["children", "used_by", "depends_on", "related_to", "files"]) {
       if (card[group]) current[group] = [...card[group]];
     }
@@ -205,10 +288,10 @@ export function graphView({call, select, showFile, report, revision, useRevision
     returnButton.hidden = false;
     draw();
     updateMore();
-    if (recenter) stage.scrollLeft = Math.max(0, 410 - stage.clientWidth / 2);
   }
 
   function clearCenter() {
+    retainViewport();
     current = null;
     graphCards.clear();
     cards.replaceChildren();
@@ -218,7 +301,6 @@ export function graphView({call, select, showFile, report, revision, useRevision
     title.textContent = structure.title() || "项目结构";
     summary.textContent = "";
     structure.draw();
-    stage.scrollTo(...structureScroll);
   }
 
   function listFor(parent) {
@@ -243,12 +325,12 @@ export function graphView({call, select, showFile, report, revision, useRevision
         const item = row.parentElement;
         const target = listFor(change.parent);
         item.remove();
-        if (target) target.append(item);
+        if (target) putTreeRow(target, item);
       } else if (change.op === "create") {
         const target = listFor(change.parent || null);
         if (target) {
           target.querySelector(".tree-message")?.remove();
-          appendTree(target, [{name: change.name, summary: change.summary, has_children: false}]);
+          appendTree(target, [{name: change.name, type: change.type, summary: change.summary, has_children: false}]);
         }
       } else if (change.op === "delete" && row) {
         const item = row.parentElement;
@@ -273,30 +355,48 @@ export function graphView({call, select, showFile, report, revision, useRevision
     ];
     for (const [view, label, groups] of options) {
       if (shown.offsets[view] === null || !(view in shown.offsets) && !groups.some(group => shown.more[group])) continue;
-      status.append(button(label, async () => {
-        if (loading) return;
-        loading = true;
-        try {
-          const data = await call("inspect", {name: shown.name, view, offset: shown.offsets[view] || 0, revision: shown.revision});
-          if (!data || shown !== current) return;
-          for (const row of data[view]) {
-            const group = view === "relations" ? ({outgoing: "depends_on", incoming: "used_by", undirected: "related_to"})[row.direction] : view;
-            const key = row.name || row.path;
-            if (!shown[group].some(existing => (existing.name || existing.path) === key)) shown[group].push(row);
-          }
-          shown.offsets[view] = data.next_offset;
-          draw();
-          updateMore();
-        } catch (error) {
-          report(error);
-        } finally {
-          loading = false;
-        }
-      }));
+      status.append(button(label, () => loadNeighborhood(shown, view)));
+    }
+  }
+
+  async function loadNeighborhood(shown, view) {
+    if (loading || shown.offsets[view] === null) return;
+    loading = shown;
+    try {
+      const data = await call("inspect", {name: shown.name, view, offset: shown.offsets[view] || 0, revision: shown.revision});
+      if (!data || shown !== current) return;
+      for (const row of data[view]) {
+        const group = view === "relations" ? ({outgoing: "depends_on", incoming: "used_by", undirected: "related_to"})[row.direction] : view;
+        const key = row.name || row.path;
+        if (!shown[group].some(existing => (existing.name || existing.path) === key)) shown[group].push(row);
+      }
+      shown.offsets[view] = data.next_offset;
+      shown.pages[view] = (shown.pages[view] || 0) + 1;
+      draw();
+      updateMore();
+      return true;
+    } catch (error) {
+      report(error);
+    } finally {
+      if (loading === shown) loading = null;
     }
   }
 
   let pan = null;
+  stage.addEventListener("wheel", event => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+    const nextZoom = Math.max(0.5, Math.min(2, zoom * Math.exp(-event.deltaY * unit * 0.0015)));
+    if (nextZoom === zoom) return;
+    const {left, top} = stage.getBoundingClientRect();
+    const x = event.clientX - left;
+    const y = event.clientY - top;
+    const ratio = nextZoom / zoom;
+    setViewport(nextZoom, Math.max(0, (stage.scrollLeft + x) * ratio - x),
+      Math.max(0, (stage.scrollTop + y) * ratio - y));
+    if (pan) pan = [event.clientX, event.clientY, stage.scrollLeft, stage.scrollTop];
+  }, {passive: false});
   stage.addEventListener("pointerdown", event => {
     if (event.target.closest("button") || ![0, 1].includes(event.button)) return;
     pan = [event.clientX, event.clientY, stage.scrollLeft, stage.scrollTop];
@@ -315,9 +415,42 @@ export function graphView({call, select, showFile, report, revision, useRevision
   return {
     mark, center, setRoots, applyTree, clearCenter,
     refreshStructure: structure.refresh,
+    capture() {
+      return {
+        rootCount: treeCount(roots),
+        openTree: [...roots.querySelectorAll('.tree-toggle[aria-expanded="true"]')].map(toggle => {
+          const row = toggle.parentElement;
+          return [row.treeEntry.name, treeCount(row.nextElementSibling)];
+        }),
+        structure: structure.capture(),
+        canvas: [stage.scrollLeft, stage.scrollTop],
+        zoom,
+        neighborhood: current ? {...current.pages} : null,
+      };
+    },
+    async restore(snapshot, live) {
+      await restorePages(roots, snapshot.rootCount, live);
+      for (const [name, count] of snapshot.openTree) {
+        if (!live()) return;
+        await treeRows.get(name)?.restoreBranch(count, live);
+      }
+      if (live()) await structure.restore(snapshot.structure, live);
+    },
+    async restoreCanvas(snapshot, live) {
+      if (current) {
+        const shown = current;
+        for (const [view, pages] of Object.entries(snapshot.neighborhood || {})) {
+          for (let page = 0; page < pages && live(); page++) {
+            if (!await loadNeighborhood(shown, view)) break;
+          }
+        }
+      }
+      if (live()) setViewport(snapshot.zoom, ...snapshot.canvas);
+    },
     hasVisible(name) { return [...graphCards.values()].some(card => card.dataset.name === name); },
     reset() {
       current = null;
+      loading = null;
       selected = null;
       roots.replaceChildren();
       cards.replaceChildren();
@@ -328,17 +461,17 @@ export function graphView({call, select, showFile, report, revision, useRevision
       treeRows.clear();
       graphCards.clear();
       structure.reset();
-      structureScroll = [0, 0];
       returnButton.hidden = true;
-      stage.scrollTo(0, 0);
+      setViewport(1, 0, 0);
     },
   };
 }
 
-function structureGraph({stage, canvas, cards, edges, call, select, showFile, revision, useRevision, visible, selected}) {
+function structureGraph({canvas, cards, edges, call, select, showFile, revision, useRevision, retainViewport, visible, selected}) {
   const branches = new Map();
   const painted = new Map();
   let root = null;
+  let entryIntent = 0;
 
   function branchFor(name) {
     if (!branches.has(name)) branches.set(name, {
@@ -354,19 +487,19 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     else if (offset === root.modules.length) root.modules.push(...data.modules);
     if (root.modules.length === offset + data.modules.length) root.next = data.next_offset;
     root.error = null;
-    draw("root");
+    draw();
   }
 
   function makeCard(item) {
     const card = element("article", "graph-card structure-card");
-    const toggle = button("", () => item.root ? toggleRoot() : void toggleNode(card.item), "structure-toggle text-button");
-    const content = item.root ? element("div", "structure-root-label") : button("", async () => {
-      const entry = card.item;
-      if (entry.data.path) return showFile(entry.data.path);
-      const result = await select(entry.data.name);
-      if (result && !entry.branch.open && branches.get(entry.data.name) === entry.branch) await toggleNode(entry);
-    }, "structure-choice");
-    content.append(element("span", "graph-card-type"), element("strong", "graph-card-name"), element("span", "graph-card-sub"));
+    const content = button("", () => void enterCard(card), "structure-choice");
+    const text = cardText(content);
+    content.addEventListener("keydown", event => {
+      if (!card.item.branch || event.key !== "ArrowLeft" || !card.item.branch.open) return;
+      event.preventDefault();
+      entryIntent++;
+      void setOpen(card.item, false);
+    });
     const controls = element("div", "structure-controls");
     const retry = button("重试", () => void retryBranch(card.item));
     const children = button("更多子项", () => void loadBranch(card.item, "children"));
@@ -375,8 +508,8 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     const feedback = element("span", "structure-feedback");
     feedback.setAttribute("role", "status");
     controls.append(retry, children, files, more, feedback);
-    card.append(toggle, content, controls);
-    card.parts = {toggle, content, controls, retry, children, files, more, feedback};
+    card.append(content, controls);
+    card.parts = {content, text, controls, retry, children, files, more, feedback};
     cards.append(card);
     return card;
   }
@@ -388,56 +521,50 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
       painted.set(item.key, card);
     }
     card.item = item;
-    const {toggle, content, controls, retry, children, files, more, feedback} = card.parts;
+    const {content, text, controls, retry, children, files, more, feedback} = card.parts;
     const focused = document.activeElement;
     const {data, branch} = item;
     card.dataset.name = data.name || "";
     if (data.path) card.dataset.path = data.path;
     card.classList.toggle("file-node", Boolean(data.path));
     card.classList.toggle("selected", Boolean(!item.root && data.name && data.name === selected()));
-    content.children[0].textContent = item.root ? "项目" : data.path ? data.roles.join(" · ") : data.type;
-    content.children[1].textContent = data.name || data.path;
-    content.children[2].textContent = data.summary || data.note || "";
-    toggle.hidden = !branch;
-    content.classList.toggle("structure-leaf", !branch);
-    if (branch) {
-      toggle.textContent = branch.open ? "▾" : "▸";
-      toggle.setAttribute("aria-expanded", String(branch.open));
-      toggle.setAttribute("aria-label", "展开或收起 " + data.name);
-    }
+    text.title.textContent = data.name || data.path;
+    text.type.textContent = item.root ? "项目" : data.path ? data.roles.join(" · ") : data.type;
+    text.summary.textContent = data.summary || data.note || "";
+    const empty = !item.root && branch && branch.revision === revision() &&
+      !branch.children.length && !branch.files.length && branch.next.children == null && branch.next.files == null;
+    if (branch && !empty) content.setAttribute("aria-expanded", String(branch.open));
+    else content.removeAttribute("aria-expanded");
     retry.hidden = !branch?.open || !branch.error;
     children.hidden = item.root || !branch?.open || branch.next.children == null;
     files.hidden = item.root || !branch?.open || branch.next.files == null;
     more.hidden = !item.root || !branch.open || branch.next === null;
     for (const control of [retry, children, files, more]) control.disabled = Boolean(branch?.job);
-    const empty = item.root ? !root.modules.length && root.next === null
-      : branch?.revision != null && !branch.children.length && !branch.files.length;
     feedback.textContent = branch?.open ? branch.error?.message || (branch.job ? "加载中…" :
-      empty ? item.root ? "暂无模块" : "暂无子项" : "") : "";
+      item.root && !root.modules.length && root.next === null ? "暂无模块" : "") : "";
     controls.hidden = [retry, children, files, more].every(control => control.hidden) && !feedback.textContent;
-    if ([retry, children, files, more].includes(focused) && focused.hidden) toggle.focus({preventScroll: true});
+    if ([retry, children, files, more].includes(focused) && focused.hidden) restoreFocus(content);
     item.card = card;
     item.width = card.offsetWidth;
     item.height = card.offsetHeight;
   }
 
-  function nodeItem(data, seen, owner = null) {
+  function nodeItem(data, seen, siblings, owner = null) {
     if (data.path) return {data, key: JSON.stringify([owner, data.path]), children: []};
     if (seen.has(data.name)) return null;
     seen.add(data.name);
     const branch = branchFor(data.name);
-    return {data, branch, key: "node:" + data.name, children: branch.open
-      ? [...branch.children.map(child => nodeItem(child, seen)).filter(Boolean),
-         ...branch.files.map(file => nodeItem(file, seen, data.name))] : []};
+    return {data, branch, siblings, key: "node:" + data.name, children: branch.open
+      ? [...branch.children.map(child => nodeItem(child, seen, branch.children)).filter(Boolean),
+         ...branch.files.map(file => nodeItem(file, seen, null, data.name))] : []};
   }
 
-  function draw(anchor) {
+  function draw() {
     if (!root || !visible()) return;
-    const anchored = painted.get(anchor);
-    const previous = anchored ? [anchored.offsetLeft, anchored.offsetTop, stage.scrollLeft, stage.scrollTop] : null;
+    retainViewport();
     const seen = new Set();
     const tree = {data: root.data, branch: root, root: true, key: "root",
-      children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, seen)).filter(Boolean) : []};
+      children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, seen, root.modules)).filter(Boolean) : []};
     const widths = [];
     const wanted = new Set();
     function measure(item, depth) {
@@ -456,48 +583,72 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     const columns = [24];
     widths.forEach((width, depth) => { columns[depth + 1] = columns[depth] + width + 44; });
     const paths = [];
+    const columnBottoms = [];
+    let right = columns.at(-1) - 20;
     function line(d, mapping) {
       const edge = document.createElementNS(svg, "path");
       edge.setAttribute("d", d);
       edge.setAttribute("class", mapping ? "mapping-edge" : "contains-edge");
       paths.push(edge);
     }
-    function place(item, depth, top) {
-      item.y = top + item.height / 2;
-      item.card.style.left = columns[depth] + "px";
-      item.card.style.top = top + "px";
-      let bottom = top + item.height + 16;
-      for (const child of item.children) bottom = place(child, depth + 1, bottom);
-      if (item.children.length) {
-        const x = columns[depth + 1] - 22;
-        line(`M${columns[depth] + item.width} ${item.y} H${x} V${item.children.at(-1).y}`,
-             item.children.every(child => child.data.path));
-        for (const child of item.children) {
-          line(`M${x} ${child.y} H${columns[depth + 1]}`, Boolean(child.data.path));
+    function placeGroup(items, depth, start) {
+      let top = Math.max(start, columnBottoms[depth] ?? 20);
+      for (const item of items) {
+        item.top = top;
+        item.y = top + item.height / 2;
+        item.card.style.left = columns[depth] + "px";
+        item.card.style.top = top + "px";
+        top += item.height + 16;
+      }
+      columnBottoms[depth] = top;
+      for (const item of items) {
+        const next = depth + 1;
+        const childX = columns[next];
+        if (item.children.length) {
+          placeGroup(item.children, next, item.y - item.children[0].height / 2);
+          const x = childX - 22;
+          line(`M${columns[depth] + item.width} ${item.y} H${x} V${item.children.at(-1).y}`,
+               item.children.every(child => child.data.path));
+          for (const child of item.children) {
+            line(`M${x} ${child.y} H${childX}`, Boolean(child.data.path));
+          }
+        }
+        const {controls} = item.card.parts;
+        if (!controls.hidden) {
+          const controlTop = Math.max(item.top, columnBottoms[next] ?? 20);
+          controls.style.left = (childX - columns[depth] - item.card.clientLeft) + "px";
+          controls.style.top = (controlTop - item.top - item.card.clientTop) + "px";
+          columnBottoms[next] = controlTop + controls.offsetHeight + 16;
+          right = Math.max(right, childX + controls.offsetWidth + 24);
         }
       }
-      return bottom;
     }
-    const bottom = place(tree, 0, 20);
+    placeGroup([tree], 0, 20);
     edges.replaceChildren(...paths);
-    canvas.style.width = (columns.at(-1) - 20) + "px";
-    canvas.style.height = (bottom + 16) + "px";
-    if (previous && anchored.isConnected) {
-      stage.scrollTo(previous[2] + anchored.offsetLeft - previous[0], previous[3] + anchored.offsetTop - previous[1]);
+    canvas.style.setProperty("--graph-width", right + "px");
+    canvas.style.setProperty("--graph-height", (Math.max(...columnBottoms) + 16) + "px");
+  }
+
+  async function enterCard(card) {
+    const intent = ++entryIntent;
+    const entry = card.item;
+    if (entry.data.path) return showFile(entry.data.path);
+    if (entry.root) return setOpen(entry, true);
+    const result = await select(entry.data.name);
+    if (!result || intent !== entryIntent || painted.get(entry.key) !== card || !visible()) return;
+    const item = card.item;
+    for (const {name} of item.siblings) {
+      const peer = branches.get(name);
+      if (peer && peer !== item.branch) peer.open = false;
     }
+    return setOpen(item, true);
   }
 
-  function toggleRoot() {
-    if (!root) return;
-    root.open = !root.open;
-    draw("root");
-  }
-
-  async function toggleNode(item) {
-    const {data, branch} = item;
-    branch.open = !branch.open;
-    if (branch.open && branch.revision !== revision() && branch.job !== revision()) await loadBranch(item);
-    else draw(item.key);
+  function setOpen(item, open) {
+    const {branch} = item;
+    branch.open = open;
+    if (!item.root && open && branch.revision !== revision() && branch.job !== revision()) return loadBranch(item);
+    draw();
   }
 
   async function collect(route, params, field, count) {
@@ -513,20 +664,20 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     return {...page, [field]: rows};
   }
 
-  async function loadBranch(item, more = null) {
-    const {data, branch, key} = item;
+  async function loadBranch(item, more = null, counts = null) {
+    const {data, branch} = item;
     const at = revision();
     if (branch.job === at) return;
     branch.job = at;
     branch.error = null;
     branch.errorView = null;
-    draw(key);
+    draw();
     const live = () => branches.get(data.name) === branch && branch.job === at && revision() === at;
     try {
       const views = more ? [more] : data.type === "Concept" ? ["children", "files"] : ["children"];
       const pages = await Promise.all(views.map(view => collect("inspect", {
         name: data.name, view, revision: at, offset: more ? branch.next[view] : 0,
-      }, view, more ? 0 : branch[view].length)));
+      }, view, more ? 0 : counts?.[view] ?? branch[view].length)));
       if (!live() || pages.some(page => !page)) return;
       views.forEach((view, index) => {
         const page = pages[index];
@@ -542,7 +693,7 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     } finally {
       if (live()) {
         delete branch.job;
-        draw(key);
+        if (branch.open) draw();
       }
     }
   }
@@ -552,7 +703,7 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     if (!owner || owner.job || owner.next === null) return;
     const offset = owner.next;
     owner.job = true;
-    draw("root");
+    draw();
     try {
       const data = await call("project", {offset, revision: revision()});
       if (data && root === owner && data.revision === revision()) publishRoots(data, offset);
@@ -561,7 +712,7 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     } finally {
       if (root === owner) {
         delete owner.job;
-        draw("root");
+        draw();
       }
     }
   }
@@ -601,7 +752,7 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
         const branch = branches.get(entry.name);
         if (!branch?.open || seen.has(entry.name)) return;
         seen.add(entry.name);
-        activeItems.push({data: entry, branch, key: "node:" + entry.name});
+        activeItems.push({data: entry, branch});
         branch.children.forEach(gather);
       }
       data.modules.forEach(entry => gather({...entry, type: "Module"}));
@@ -609,12 +760,12 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
     } catch (error) {
       if (root === owner) {
         owner.error = error;
-        draw("root");
+        draw();
       }
     }
   }
 
-  document.fonts?.addEventListener("loadingdone", () => draw("node:" + selected()));
+  document.fonts?.addEventListener("loadingdone", draw);
   function clearPaint() {
     for (const card of painted.values()) card.remove();
     painted.clear();
@@ -622,6 +773,37 @@ function structureGraph({stage, canvas, cards, edges, call, select, showFile, re
   }
   return {
     setRoots: publishRoots, draw, clearPaint, refresh,
+    capture() {
+      if (!root) return null;
+      return {count: root.modules.length, open: root.open,
+        branches: [...branches].filter(([, branch]) => branch.open)
+          .map(([name, branch]) => [name, {children: branch.children.length, files: branch.files.length}])};
+    },
+    async restore(snapshot, live) {
+      const owner = root;
+      if (!snapshot || !owner) return;
+      if (owner.modules.length < snapshot.count && owner.next !== null) {
+        const page = await collect("project", {revision: revision()}, "modules", snapshot.count);
+        if (!live() || !page || root !== owner) return;
+        publishRoots(page);
+      }
+      const wanted = new Map(snapshot.branches);
+      const seen = new Set();
+      async function restoreBranch(data) {
+        const counts = wanted.get(data.name);
+        if (!live() || !counts || seen.has(data.name)) return;
+        seen.add(data.name);
+        const branch = branchFor(data.name);
+        branch.open = true;
+        await loadBranch({data, branch}, null, counts);
+        for (const child of branch.children) await restoreBranch(child);
+      }
+      for (const row of owner.modules) await restoreBranch({...row, type: "Module"});
+      if (live() && root === owner) {
+        root.open = snapshot.open;
+        draw();
+      }
+    },
     title: () => root?.data.name,
     mark(name) {
       for (const card of painted.values()) {

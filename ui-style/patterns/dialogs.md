@@ -1,5 +1,14 @@
 # 工具弹窗
 
+## 当前图编辑与健康工具
+
+采用 [codegraph.html](../../src/project_preview/static/codegraph.html) 中的固定对话框宿主，继续使用原生非模态 dialog 与现有纸色、边框及控件。工具以标题和操作表单开头，结果或确认随下方内容更新，关闭入口在工具溢出滚动时仍可达。编辑和图健康同时只显示一个；外部选择或切项目沿用当前编辑的未提交确认，编辑或复核提交中等待结果。
+
+工具窗从双层顶栏下边缘起排布，沿用工作台的 5px 圆角、浅色固定标题和独立正文滚动。Ribbon 高度改变时重新对齐。普通关闭或 Escape 把焦点还给打开工具的按钮。由健康结果或复核文件打开源码时，工具暂时让出空间并保留结果，源码的「返回工具」恢复对话框与原文件按钮。健康关注节点直接进入概念检查器。工具表单、返回锚点及请求分别由 [graph-editor.js](../../src/project_preview/static/graph-editor.js) 与 [graph-health.js](../../src/project_preview/static/graph-health.js) 持有。
+
+## 旧审阅台记录
+
+
 以下为源码核对的现状。三个工具复用 [index.html](../../src/project_preview/static/index.html) 的原生 `dialog` 和 `.changes-sheet` 外壳。包含固定标题与关闭入口、独立滚动的结果区和工具自己的表单、状态或页尾。基准弹窗宽度上限 790px、常规高度上限 `min(88vh, 860px)`，AI 搜索宽度上限 900px。编辑表单桌面双列，620px 及以下改为单列。各变体对应 [app.css](../../src/project_preview/static/app.css) 的 `.changes-*`、`.ai-search-*` 和 `.graph-edit-*`。状态、事件与请求由 [app.js](../../src/project_preview/static/app.js) 持有。
 
 ## AI 搜索预览
