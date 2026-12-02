@@ -164,3 +164,27 @@ class CodeGraphStdioTests(unittest.IsolatedAsyncioTestCase):
             ])
             self.assertEqual(len(deletion["preview"][0]["nodes"]), 3)
             self.assertTrue((self.root / relocated).exists())
+
+
+    async def test_search_observation_text_and_reverse_mapping_over_stdio(self):
+        async with Client(self.params, mode="legacy", raise_exceptions=False) as client:
+            await self.call(client, "graph_edit", self.fixture)
+            args = {"project_id": "demo", "query": ["Payment Editor", "支付", "commitCopy"], "view": "observation"}
+            response = await client.call_tool("graph_search", args)
+            self.assertFalse(response.is_error)
+            self.assertIsNone(response.structured_content)
+            self.assertEqual(len(response.content), 1)
+            body = response.content[0].text
+            self.assertIn("→ Payment Editor", body)
+            self.assertIn("精确歧义 3", body)
+            self.assertIn("working-copy.ts", body)
+            self.assertLessEqual(len(body.encode("utf-8")), 48 * 1024)
+            weak = next(json.loads(line.split("graph_search ", 1)[1]) for line in body.splitlines()
+                        if line.startswith("补查") and '"query": "支付"' in line)
+            self.assertEqual(weak["hits"], "weak")
+            self.assertEqual((await self.call(client, "graph_search", weak))["total"], 2)
+            first = await self.call(client, "graph_inspect", {"project_id": "demo", "view": "files",
+                                                              "path": "src/contracts/world.ts", "limit": 1})
+            self.assertEqual(first["mappings"][0]["name"], "PaymentOptionDef")
+            self.assertEqual(first["next_offset"], 1)
+            self.assertNotIn("lines", first)

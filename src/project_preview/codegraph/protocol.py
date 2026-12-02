@@ -153,6 +153,8 @@ class SearchArgs(Closed):
     under: Name = None
     type: NodeType = None
     match: Literal["all", "names"] = "all"
+    view: Literal["candidates", "observation"] = "candidates"
+    hits: Literal["all", "exact", "weak"] = "all"
     limit: Limit = 20
     offset: Offset = 0
     revision: Offset = None
@@ -163,6 +165,7 @@ class SearchArgs(Closed):
 
 class InspectArgs(Closed):
     project_id: ProjectId
+    path: PathValue = None
     name: Name = None
     names: Annotated[list[Name], Field(min_length=1, max_length=MAX_FOCUS)] = None
     view: Literal["card", "children", "relations", "files", "observation"] = "card"
@@ -208,21 +211,22 @@ class HealthArgs(Closed):
     revision: Offset = None
 
 
-def _inspect(projects: Projects, *, project_id: str, name=None, names=None, view="card",
+def _inspect(projects: Projects, *, project_id: str, name=None, names=None, path=None, view="card",
              limit=None, offset=0, revision=None) -> dict:
     if view == "observation":
-        if name is None and names is not None:
+        if name is None and path is None and names is not None:
             return observe(projects, project_id, names, limit=32 if limit is None else limit,
                            offset=offset, revision=revision)
-    elif name is not None and names is None:
-        return graph_inspect(projects, project_id, name, view=view, limit=limit, offset=offset, revision=revision)
-    return {"ok": False, "error": "invalid_input", "message": "观察视图使用 names，其他视图使用 name。"}
+    elif names is None and (name is None) != (path is None):
+        return graph_inspect(projects, project_id, name, path=path, view=view, limit=limit, offset=offset,
+                             revision=revision)
+    return {"ok": False, "error": "invalid_input", "message": "观察视图使用 names，文件视图可使用 path 反查，其他调用使用 name。"}
 
 
 TOOLS = {
     "graph_project": (ProjectArgs, "Identify a project or read its overview.", graph_project),
-    "graph_search": (SearchArgs, "Find graph candidates or explicitly search current file paths or source.", None),
-    "graph_inspect": (InspectArgs, "Open a node or read a merged observation of formal names.", _inspect),
+    "graph_search": (SearchArgs, "Find graph candidates, begin reading with observation, or search current file paths or source.", None),
+    "graph_inspect": (InspectArgs, "Open a node, read a merged observation, or inspect concept mappings for a file.", _inspect),
     "graph_read": (ReadArgs, "Read current files, locate a literal symbol, list a directory or read a batch.", graph_read),
     "graph_edit": (EditArgs, "Apply one graph batch at the current revision or preview its effects.", edit),
     "graph_health": (HealthArgs, "Read a short attention overview or run a targeted graph health check.", graph_health),
@@ -236,7 +240,9 @@ def _search(projects: Projects, values: dict) -> dict:
         return search_graph(projects, **values)
     match = values.pop("match", "all")
     offset = values.pop("offset", 0)
-    if values.keys() & {"under", "type", "revision"} or match != "all" or offset:
+    view = values.pop("view", "candidates")
+    hits = values.pop("hits", "all")
+    if values.keys() & {"under", "type", "revision"} or match != "all" or offset or view != "candidates" or hits != "all":
         return {"ok": False, "error": "invalid_input", "message": "文件检索不接受图域参数。"}
     return search_files(projects, **values)
 

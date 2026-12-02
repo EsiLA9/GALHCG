@@ -6,6 +6,7 @@ from sqlite3 import Connection
 
 from ..registration import RegistrationError, canonical_workspace_root
 from . import nodes, observation, relations, sources
+from .paths import ProjectPaths
 from .projects import Projects
 from .query import MAX_OUTPUT_BYTES, json_size, page, validate_window
 from .store import CodeGraphError
@@ -137,12 +138,17 @@ def _card(connection: Connection, project_id: str, node, result: dict, limit: in
 
 
 def graph_inspect(
-    projects: Projects, project_id: str, name: str, *, view: str = "card", limit: int | None = None,
+    projects: Projects, project_id: str, name: str | None = None, *, path: str | None = None,
+    view: str = "card", limit: int | None = None,
     offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES,
 ) -> dict:
     try:
         if view not in ("card", "children", "relations", "files") or (view == "card" and offset != 0):
             raise CodeGraphError("invalid_input", "卡片不接受 offset，需为直接列表选择视图。")
+        if (name is None) == (path is None) or (path is not None and view != "files"):
+            raise CodeGraphError("invalid_input", "文件反查只在 files 视图接受 path，其他调用使用 name。")
+        if path is not None and offset and revision is None:
+            raise CodeGraphError("invalid_input", "文件反查续页需提供图修订。")
         if limit is None:
             limit = 8 if view == "card" else 20
         validate_window(limit, offset, revision, max_limit=20 if view == "card" else 50)
@@ -150,6 +156,12 @@ def graph_inspect(
             project = projects.get(project_id, connection=connection)
             if revision is not None and revision != project["revision"]:
                 return _conflict(project["revision"])
+            if path is not None:
+                relative, _ = ProjectPaths(projects).resolve(project_id, path, connection=connection)
+                rows = sources.list_mapped_nodes(connection, project_id, relative, limit=limit + 1,
+                                                 offset=min(offset, _SQLITE_MAX))
+                return page({"ok": True, "project_id": project_id, "revision": project["revision"], "path": relative},
+                            "mappings", rows[:limit], offset=offset, more=len(rows) > limit, budget=output_budget)
             node = nodes.lookup_name(connection, project_id, name)
             result = {
                 "ok": True, "project_id": project_id, "revision": project["revision"],

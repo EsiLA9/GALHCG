@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from project_preview.codegraph.edit import edit
 from project_preview.codegraph.projects import Projects
+from project_preview.codegraph.protocol import invoke
 from project_preview.codegraph.query import json_size
 from project_preview.codegraph.search import search_graph
 from project_preview.codegraph.store import Store
@@ -90,3 +91,106 @@ class CodeGraphSearchTests(unittest.TestCase):
         with patch("project_preview.codegraph.search.MAX_MAPPINGS", 0):
             self.assertEqual(self.search("支付")["error"], "scope_too_large")
             self.assertTrue(self.search("支付", match="names")["ok"])
+
+
+    def test_observation_keeps_each_terms_state_and_shares_focus(self):
+        result = self.search(["Payment Editor", "支付", "ment", "commitCopy", "无此项"],
+                             view="observation")
+        self.assertTrue(result["ok"], result)
+        body = result["text"]
+        self.assertNotIn("results", result)
+        self.assertIn("精确歧义 3", body)
+        self.assertIn("无精确命中，弱命中", body)
+        self.assertIn("图内未找到", body)
+        self.assertIn("Payment Editor（见上方焦点）", body)
+        self.assertIn("src/authoring/working-copy.ts", body)
+        self.assertIn(":: " + chr(96) + "commitCopy" + chr(96), body)
+        self.assertIn('graph_search {"project_id"', body)
+        self.assertGreaterEqual(body.count("Payment Editor（见上方焦点）"), 2)
+
+        deduped = self.search(["Definition Editing", "定义修改"], view="observation")["text"]
+        self.assertNotIn("Definition Editing / Definition Editing", deduped)
+        self.assertIn("定义修改", deduped)
+        self.assertEqual(deduped.count("精确 1"), 2)
+        variants = self.search(["Payment Editor", "Ｐａｙｍｅｎｔ Editor"], view="observation")["text"]
+        self.assertEqual(variants.count("→ Payment Editor"), 2)
+        self.assertTrue(variants.startswith("# Payment Editor\n"))
+        scoped = self.search("保存", view="observation", under="Authoring", type="Concept")["text"]
+        self.assertIn("→ Definition Editing", scoped)
+        self.assertNotIn("精确歧义", scoped)
+        self.assertIn("PackWorkingCopy", scoped)
+
+    def test_filter_and_observation_reject_incompatible_options(self):
+        for args in ({"hits": "exact", "query": ["保存", "支付"]},
+                     {"hits": "weak", "target": "source", "query": "保存"},
+                     {"view": "observation", "target": "path", "query": "src"},
+                     {"view": "observation", "hits": "weak", "query": "保存"},
+                     {"view": "observation", "limit": 1, "query": "保存"},
+                     {"view": "observation", "offset": 1, "query": "保存"},
+                     {"hits": "exact", "offset": 1, "query": "保存"}):
+            with self.subTest(args=args):
+                self.assertEqual(invoke(self.projects, "graph_search", {"project_id": "demo", **args})["error"],
+                                 "invalid_input")
+        self.assertEqual(self.search("保存"), self.search("保存", view="candidates", hits="all"))
+        first = self.search("保存", hits="exact", limit=1)
+        second = self.search("保存", hits="exact", limit=1, offset=first["next_offset"], revision=1)
+        self.assertEqual(first["total"], second["total"])
+        self.assertEqual(first["total"], 2)
+        self.assertNotEqual(first["results"][0]["name"], second["results"][0]["name"])
+        loose = self.search("commitCopy", hits="weak")
+        self.assertEqual(loose["total"], 2)
+        self.assertEqual(loose["results"][0]["matched"][0]["field"], "symbol")
+        self.assertNotIn("path", loose["results"][0]["matched"][0])
+        self.assertEqual(self.search("commitCopy", hits="exact")["total"], 0)
+        self.assertEqual(self.search("保存", view="observation", revision=0)["error"], "revision_conflict")
+        self.assertEqual(self.search("保存", hits="exact", offset=1, revision=0)["error"], "revision_conflict")
+
+    def test_candidate_budget_prioritizes_exact_and_keeps_contiguous_offsets(self):
+        changes = []
+        for i in range(6):
+            changes.extend([
+                {"op": "create", "type": "Module", "name": f"A{i}", "summary": "摘要现有选择。",
+                 "aliases": [{"text": "选择"}, {"text": "线索" if i < 4 else "other"}]},
+                {"op": "create", "type": "Module", "name": f"B{i}", "summary": f"用户要找具体线索 {i}。"},
+                {"op": "create", "type": "Module", "name": f"C{i}", "summary": f"用户要找操作入口 {i}。"},
+            ])
+        written = edit(self.projects, "demo", changes, revision=1)
+        self.assertTrue(written["ok"], written)
+        body = self.search(["线索", "选择", "操作入口"], view="observation")["text"]
+        self.assertIn("精确歧义 4，弱命中 6", body)
+        self.assertIn("用户要找操作入口 0。", body)
+        calls = [json.loads(line.split("graph_search ", 1)[1])
+                 for line in body.splitlines() if line.startswith("补查")]
+        self.assertEqual([(q["query"], q["hits"], q["offset"]) for q in calls],
+                         [("线索", "exact", 2), ("线索", "weak", 0), ("选择", "exact", 2), ("操作入口", "weak", 1)])
+        for q in calls:
+            later = invoke(self.projects, "graph_search", q)
+            first_page = self.search(q["query"], hits=q["hits"])
+            self.assertEqual(later["results"], first_page["results"][q["offset"]:])
+        self.assertIn("- A0 ·", body)
+        self.assertNotIn("- A2 ·", body)
+        self.assertEqual(body.count("摘要 "), 1)
+        six_terms = self.search([f"具体线索 {i}" for i in range(6)], view="observation")["text"]
+        self.assertEqual(six_terms.count("摘要 "), 6)
+        self.assertNotIn("补查 ·", six_terms)
+
+    def test_tight_budget_can_resume_original_observation_then_detect_change(self):
+        query = ["Payment Editor", "支付", "不存在"]
+        budget = 1100
+        limited = self.search(query, view="observation", output_budget=budget)
+        self.assertTrue(limited["ok"], limited)
+        self.assertLessEqual(json_size(limited), budget)
+        body = limited["text"]
+        self.assertIn("→ Payment Editor", body)
+        self.assertIn("精确歧义 3", body)
+        self.assertIn("图内未找到", body)
+        calls = [line for line in body.splitlines() if line.startswith("续读")]
+        self.assertEqual(len(calls), 1)
+        args = json.loads(calls[0].split("graph_inspect ", 1)[1])
+        self.assertEqual(args["names"], ["Payment Editor"])
+        self.assertEqual(args["revision"], 1)
+        follow = invoke(self.projects, "graph_inspect", args)
+        self.assertTrue(follow["ok"], follow)
+        self.assertIn("源码", follow["text"])
+        edit(self.projects, "demo", [{"op": "update", "name": "Payment Editor", "summary": "Changed"}], revision=1)
+        self.assertEqual(invoke(self.projects, "graph_inspect", args)["error"], "revision_conflict")

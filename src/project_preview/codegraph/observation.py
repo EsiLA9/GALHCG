@@ -37,7 +37,7 @@ def _prose(value: str) -> str:
 
 def _page(
     project_id: str, revision: int, heading: str, fragments: list[Fragment],
-    parameters: dict, *, offset: int, limit: int, budget: int,
+    parameters: dict, *, offset: int, limit: int, budget: int, tail: str = "", allow_empty: bool = False,
 ) -> dict:
     if offset and offset >= len(fragments):
         raise CodeGraphError("invalid_input", "续读位置超出当前观察范围。")
@@ -51,12 +51,13 @@ def _page(
         previous_section = section
         lines.append(fragment if isinstance(fragment, str) else fragment())
         remaining[group] -= 1
-        candidate = _response(project_id, revision, lines, remaining, parameters, i)
+        candidate = _response(project_id, revision, lines, remaining, parameters, i, tail)
         if json_size(candidate) > budget:
             break
         response = candidate
-    if response is None and not fragments:
-        response = _response(project_id, revision, lines, remaining, parameters, offset)
+    if response is None and (not fragments or allow_empty):
+        remaining = Counter(group for group, _, _ in fragments[offset:])
+        response = _response(project_id, revision, [heading], remaining, parameters, offset, tail)
         if json_size(response) > budget:
             response = None
     if response is None:
@@ -64,8 +65,9 @@ def _page(
     return response
 
 
-def _response(project_id: str, revision: int, lines: list[str], remaining: Counter, parameters: dict, end: int) -> dict:
-    text = "\n\n".join(lines)
+def _response(project_id: str, revision: int, lines: list[str], remaining: Counter, parameters: dict, end: int,
+              tail: str) -> dict:
+    text = "\n\n".join([*lines, tail] if tail else lines)
     counts = {group: count for group, count in remaining.items() if count}
     if counts:
         tool, arguments = parameters["tool"], parameters["arguments"]
@@ -246,24 +248,31 @@ def observe(
             actual = project["revision"]
             if revision is not None and revision != actual:
                 return {"ok": False, "error": "revision_conflict", "message": "图已变化，请重新查询。", "revision": actual}
-            focus = {}
-            for name in names:
-                row = nodes.lookup_name(connection, project_id, name)
-                focus[row["name"]] = row
-            heading = "# " + " / ".join(map(_inline, focus))
-            heading += f"\n{_inline(project['name'])} · {project_id} @{actual}"
-            ancestry = {name: tuple(row["name"] for row in nodes.ancestors(connection, project_id, node["node_id"]))
-                        for name, node in focus.items()}
-            paths = set(ancestry.values())
-            if len(paths) == 1 and len(focus) > 1:
-                common = next(iter(paths))
-                if common:
-                    heading += "\n归属 · " + " › ".join(map(_inline, common))
-                    ancestry = dict.fromkeys(focus, ())
-            parameters = {"tool": "graph_inspect", "arguments": {
-                "project_id": project_id, "view": "observation", "names": list(focus), "limit": limit,
-            }}
-            return _page(project_id, actual, heading, _fragments(connection, project_id, focus, ancestry), parameters,
-                         offset=offset, limit=limit, budget=output_budget)
+            heading, fragments, parameters = focus_document(connection, project, names, limit=limit)
+            return _page(project_id, actual, heading, fragments, parameters, offset=offset, limit=limit,
+                         budget=output_budget)
     except CodeGraphError as exc:
         return {"ok": False, "error": exc.code, "message": str(exc)}
+
+
+def focus_document(connection: Connection, project: dict, names: list[str], *, limit: int
+                   ) -> tuple[str, list[Fragment], dict]:
+    project_id, actual = project["project_id"], project["revision"]
+    focus = {}
+    for name in names:
+        row = nodes.lookup_name(connection, project_id, name)
+        focus[row["name"]] = row
+    heading = "# " + (" / ".join(map(_inline, focus)) if focus else "图搜索")
+    heading += f"\n{_inline(project['name'])} · {project_id} @{actual}"
+    ancestry = {name: tuple(row["name"] for row in nodes.ancestors(connection, project_id, node["node_id"]))
+                for name, node in focus.items()}
+    paths = set(ancestry.values())
+    if len(paths) == 1 and len(focus) > 1:
+        common = next(iter(paths))
+        if common:
+            heading += "\n归属 · " + " › ".join(map(_inline, common))
+            ancestry = dict.fromkeys(focus, ())
+    parameters = {"tool": "graph_inspect", "arguments": {
+        "project_id": project_id, "view": "observation", "names": list(focus), "limit": limit,
+    }}
+    return heading, _fragments(connection, project_id, focus, ancestry), parameters

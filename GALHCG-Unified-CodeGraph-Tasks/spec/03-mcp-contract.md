@@ -35,7 +35,7 @@ root 已离线时 project_id 方式可返回已存图、`root_available:false`�
 
 ```text
 graph_search(project_id, query, target="graph", under?, type?, match="all",
-             limit=20, offset=0, revision?, directory?, after?, case_sensitive?)
+             view="candidates", hits="all", limit=20, offset=0, revision?, directory?, after?, case_sensitive?)
 ```
 
 `query` 单字符串或 1–8 个非空字面词组，每项 ≤256 字符，trim 后去重。graph 模式用 spec01 的名称规范化规则匹配名称、alias.text、SourceLink.symbols、summary。排序：正式名精确 > 别名精确 > 符号精确 > 名称/别名/符号包含 > 摘要包含；多词组取最佳等级，其次命中不同词组数降序，再按 name_key。符号只是已存定位词，不读源码。`match="names"` 只检索正式名称和别名，用于术语速查（同一算法、同一节点、同一响应；不是另一服务）；`match="all"` 默认全字段。alias.note 只展示，不作为匹配字段。`under` 正式名，含其自身及全部后代；`type` 可选 Module/Concept。graph 拒绝 directory/after/case_sensitive；文件域拒绝 under/type/match（显式 all 可等价默认）/revision/nonzero offset。limit 1–50；图域单次扫描上限见 spec01，超限 `scope_too_large`，缩小 under，不伪造完整结果。
@@ -51,6 +51,10 @@ graph_search(project_id, query, target="graph", under?, type?, match="all",
 ```
 
 以上为协议示意；正式 fixture 的 Game Save 确实有独立的序列化代码（见 spec04），不能推断存在真实磁盘写入。术语含义与上下文应由实际节点摘要、匹配注记和关系表达，详见 spec06。不要提供 `target="terms"`、glossary 查询、独立候选身份或 `/api/terms`。未知词无命中不自动改图、不扫描源码；需要时明确使用 path/source。
+
+图域默认 `view="candidates"` 保留以上结构。`hits="exact"` 与 `hits="weak"` 只接受单词候选查询，分别返回精确名称或别名节点、其余真实命中节点。响应 `total` 是过滤后的数量，后续页使用实际 `revision`。
+
+`view="observation"` 首次搜索直接读唯一精确焦点，并按词报告歧义、弱命中和无结果。只接受默认候选分页及 `hits="all"`。候选用返回的 `graph_search` 参数单独补查，焦点知识用返回的 `graph_inspect(view="observation")` 参数续读。磁盘域拒绝观察及非默认 hits。完整规则见[复审规格](08-search-reading-review.md)。
 
 `target="path"`：在指定 directory（默认根）内按相对路径字面检索，仅实际可访问普通文件，返回 `path`。`target="source"`：在同范围内逐文本文件字面查找，一行命中只返回一条记录（path,line,text,matched）；不加载 AST，不按图搜索失败自动扫描磁盘。两域均接受 case_sensitive（path 默认 false；source 默认 true）、limit（1–50）及 `after`，拒绝 under/type/revision/nonzero offset。目录遍历按路径分段固定排序，after 为上一页最后实际扫描到的位置：path 模式 `{"path":"src/x.ts"}`；source `{"path":"src/x.ts","line":42}`，line=0 表示该文件尚未读行，必要时从指定行后继续。整个文件已跳过或已结束可返回 `{"path":"src/x.ts","end":true}`；服务必须能继续到后续文件，不用 hash 或签名游标。after 由服务返回，校验路径格式及范围，文件消失后按排序位置继续；不强制该文件当前存在。预算结束时应能推进，而非每页重扫到同一个位置。若扫描在进入下一个目录前停止，至少返回上一次成功推进的位置；零进展明确提示缩小 directory，不返回不可前进的相同 continuation。
 
@@ -71,10 +75,10 @@ graph_search(project_id, query, target="graph", under?, type?, match="all",
 ## 4. graph_inspect — 工程卡片与直接邻域
 
 ```text
-graph_inspect(project_id, name, view="card", limit?, offset=0, revision?)
+graph_inspect(project_id, name?, names?, path?, view="card", limit?, offset=0, revision?)
 ```
 
-name 仅按正式名称规范化精确解析；别名也必须先 search，再选择正式名称。未命中 `name_not_found` 并提示搜索。禁止根据别名、符号、子串偷偷打开。view: `card|children|relations|files`。offset 只用于非 card；limit 默认 card 每组 8（1–20），其他视图 20（1–50）。不接受旧 tree/depth/traverse/order 等参数或视图。内部查询算法不作为 MCP 合同。
+name 仅按正式名称规范化精确解析；别名也必须先 search，再选择正式名称。未命中 `name_not_found` 并提示搜索。禁止根据别名、符号、子串偷偷打开。view: `card|children|relations|files|observation`。offset 只用于非 card；limit 默认 card 每组 8（1–20），其他视图 20（1–50）。不接受旧 tree/depth/traverse/order 等参数或视图。内部查询算法不作为 MCP 合同。
 
 默认 card：返回 name/type/summary/aliases/parent、顶层至父节点的 `ancestors`（名称数组，按层级有界，极深时明确省略中间段）、`children`（name/type/summary/has_children）；`depends_on`,`used_by`,`related_to` 每条含 name/type/summary/note，其中 summary 是对应邻居的已存摘要，note 是边的实际语义，不以 note 代替节点定义。Concept `files` 含 path/roles/symbols/note，与 `reviewed_at`/`source_status` 同时返回；Module 不提供文件字段。所有 summary 均直接使用该节点的保存内容，不自动生成或拼接第二层摘要。每个邻居只返回轻量引用和摘要，不嵌套邻居卡片、源码、邻居文件列表或邻居的邻居。
 
@@ -95,6 +99,8 @@ name 仅按正式名称规范化精确解析；别名也必须先 search，再�
 `children` 只返回指定节点的直接子项，不重复根，不递归。每条 name/type/parent/summary/has_children；按规范名称排序的列表分页。`has_children` 由实际子项存在性得出，折叠不算截断。
 
 `relations` 只返回该节点的直接横向关系，`relation:"depends_on"|"related_to"`, `direction:"outgoing"|"incoming"|"undirected"`, name/type/summary/note；按 outgoing depends_on、incoming depends_on、undirected related_to 三组依次排列，组内按规范名称排序。页范围是完整的直接关系列表（不是卡片已省略项的拼接），必要时从 offset=0 读取并去重或按返回的 offset 继续。`files` 返回该 Concept 的完整映射页，Module 返回明确空（查看子概念），不递归聚合整个模块文件。各页沿用通用 project_id/revision/complete/next_offset 合同，列表字段为 `children` / `relations` / `files`。UI 使用同一投影。
+
+反查实际文件时传 `view="files"` 与 `path`，和 `name`、`names` 互斥。每条 `mappings` 含正式概念名、路径、独立角色、符号和说明。无映射返回空列表。该调用检查文件路径，源码仍由 `graph_read` 显式读取。反查下一页使用 `revision` 和 `next_offset`。观察视图使用 `names`，返回自然文本，详见[观察规格](07-progressive-observation.md)。
 
 ### 为什么不增加 DFS 查询
 

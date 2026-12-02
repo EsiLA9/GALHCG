@@ -7,6 +7,8 @@ from pathlib import Path
 from project_preview.codegraph.edit import edit
 from project_preview.codegraph.inspect import graph_inspect, graph_project
 from project_preview.codegraph.projects import Projects
+from project_preview.codegraph.protocol import invoke
+from project_preview.codegraph.source_read import graph_read
 from project_preview.codegraph.query import json_size
 from project_preview.codegraph.store import Store
 
@@ -108,3 +110,47 @@ class CodeGraphInspectTests(unittest.TestCase):
         self.assertEqual(card["ancestors"][-1], card["parent"])
         self.assertEqual(card["parent"], "Layer 24")
         self.assertEqual(card["ancestors_omitted"], 9)
+
+
+    def test_reverse_file_mapping_preserves_independent_roles_and_never_reads_content(self):
+        self.edit(self.fixture, 0)
+        single = graph_inspect(self.projects, "demo", path="src/ui/payment.ts", view="files")
+        self.assertEqual([row["name"] for row in single["mappings"]], ["Payment Editor"])
+        self.assertIsNone(single["next_offset"])
+        shared = "src/contracts/world.ts"
+        args = {"project_id": "demo", "view": "files", "path": shared, "limit": 1}
+        first = invoke(self.projects, "graph_inspect", args)
+        second = invoke(self.projects, "graph_inspect", {**args, "offset": first["next_offset"], "revision": 1})
+        self.assertEqual([row["name"] for row in first["mappings"] + second["mappings"]],
+                         ["PaymentOptionDef", "Spot Purchase"])
+        for result in (first, second):
+            self.assertEqual(result["path"], shared)
+            for row in result["mappings"]:
+                card = self.inspect(row["name"], view="files")
+                self.assertIn({key: value for key, value in row.items() if key != "name"}, card["files"])
+            self.assertNotIn("lines", result)
+        both = invoke(self.projects, "graph_inspect", {**args, "limit": 20})
+        self.assertEqual(first["mappings"] + second["mappings"], both["mappings"])
+        self.assertEqual(invoke(self.projects, "graph_inspect", {**args, "revision": 0})["error"],
+                         "revision_conflict")
+        self.assertEqual(invoke(self.projects, "graph_inspect", {**args, "offset": 1})["error"],
+                         "invalid_input")
+        self.assertNotIn("Spot Purchase", [r["name"] for r in self.inspect("PaymentOptionDef", view="relations")["relations"]
+                                           if r["relation"] == "related_to"])
+
+    def test_reverse_file_mapping_validates_path_and_leaves_unmapped_files_readable(self):
+        self.edit(self.fixture, 0)
+        path = "new.txt"
+        (self.root / path).write_text("one\n  two\n\nfour\n", encoding="utf-8")
+        self.assertEqual(graph_inspect(self.projects, "demo", path=path, view="files")["mappings"], [])
+        reading = graph_read(self.projects, "demo", path=path, start_line=2, line_count=2)
+        self.assertEqual(reading["lines"], [{"line": 2, "text": "  two"}, {"line": 3, "text": ""}])
+        self.assertEqual(reading["next_start_line"], 4)
+        for path, code in (("../outside.txt", "path_outside"), ("does-not-exist.txt", "path_missing"),
+                           ("src", "path_type")):
+            self.assertEqual(graph_inspect(self.projects, "demo", path=path, view="files")["error"], code)
+        self.projects.update("demo", excludes=["new.txt"])
+        self.assertEqual(graph_inspect(self.projects, "demo", path="new.txt", view="files")["error"], "path_excluded")
+        self.assertEqual(graph_inspect(self.projects, "demo", path="new.txt")["error"], "invalid_input")
+        self.assertEqual(graph_inspect(self.projects, "demo", "Content", path="new.txt", view="files")["error"],
+                         "invalid_input")
