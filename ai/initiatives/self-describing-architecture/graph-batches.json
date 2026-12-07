@@ -1,0 +1,1396 @@
+{
+  "project_id": "galhcg",
+  "baseline_revision": 4,
+  "final_revision": 10,
+  "batches": [
+    {
+      "stage": "baseline",
+      "base_revision": 4,
+      "committed_revision": 5,
+      "changes": [
+        {
+          "op": "rename",
+          "name": "Discovery and Source",
+          "new_name": "Knowledge Reading"
+        },
+        {
+          "op": "update",
+          "name": "Knowledge Reading",
+          "summary": "Knowledge Reading 提供图内查找、概念卡片和多中心观察，按图修订与输出边界组织持续阅读。"
+        },
+        {
+          "op": "rename",
+          "name": "Graph Entities and Edits",
+          "new_name": "Knowledge Model"
+        },
+        {
+          "op": "update",
+          "name": "Knowledge Model",
+          "summary": "Knowledge Model 定义工程知识的稳定名称、层级、横向关系与源码映射，图编辑在指定修订上原子提交。"
+        },
+        {
+          "op": "rename",
+          "name": "MCP and Browser Consumers",
+          "new_name": "Service Interfaces"
+        },
+        {
+          "op": "update",
+          "name": "Service Interfaces",
+          "summary": "Service Interfaces 经 CLI、MCP stdio 和本地 HTTP 暴露工程知识与项目工作读取，浏览器另有面向展示的查询。"
+        },
+        {
+          "op": "create",
+          "type": "Module",
+          "name": "Source Access",
+          "summary": "Source Access 在受控工作树中搜索、读取和定位实际文件，可通过源码映射反查工程概念。"
+        },
+        {
+          "op": "create",
+          "type": "Module",
+          "name": "Work Monitor",
+          "summary": "Work Monitor 按项目实际文件读取 Initiative、Task、收录关系和公开 Focus，使用独立于工程图修订的工作快照。"
+        },
+        {
+          "op": "create",
+          "type": "Module",
+          "name": "Review Workbench",
+          "summary": "Review Workbench 在本地浏览器协调项目导航、阅读实例、工程图、源码、工作目录和图维护。"
+        },
+        {
+          "op": "move",
+          "name": "File Search",
+          "parent": "Source Access"
+        },
+        {
+          "op": "move",
+          "name": "Source Reading",
+          "parent": "Source Access"
+        },
+        {
+          "op": "move",
+          "name": "Review Workspace",
+          "parent": "Review Workbench"
+        },
+        {
+          "op": "update",
+          "name": "Stdio Server",
+          "summary": "Stdio Server 通过 SDK 暴露六个 graph_* 工具与只读 work_monitor，调用共用分发并传递结构化错误。"
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Node Hierarchy",
+          "parent": "Knowledge Model",
+          "summary": "Node Hierarchy 管理 Module、Concept 的父子归属与祖先路径，移动时保留节点身份。",
+          "sources": [
+            {
+              "path": "src/project_preview/codegraph/nodes.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def ancestors"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Hierarchy Paths",
+          "parent": "Knowledge Reading",
+          "summary": "Hierarchy Paths 以浏览器请求的图修订读取真实祖先路径，合并多个目标共享的祖先资料。",
+          "sources": [
+            {
+              "path": "src/project_preview/codegraph/ui.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def hierarchy_paths"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Multi-center Observation",
+          "parent": "Knowledge Reading",
+          "summary": "Multi-center Observation 合并多个观察中心的近邻，按有限输出预算组织可续读的工程知识。",
+          "sources": [
+            {
+              "path": "src/project_preview/codegraph/observation.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def focus_document"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "File Reverse Lookup",
+          "parent": "Source Access",
+          "summary": "File Reverse Lookup 从工作树文件或目录取得源码映射和工程祖先路径，可按映射角色取舍返回内容。",
+          "sources": [
+            {
+              "path": "src/project_preview/codegraph/file_reverse.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def reverse_files"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Work File Contract",
+          "parent": "Work Monitor",
+          "summary": "Work File Contract 从登记工作树读取正式 Initiative 清单与正文、Task 文件和公开 Focus，并记录解析错误。",
+          "sources": [
+            {
+              "path": "src/project_preview/work_monitor.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "class WorkScan"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "工作文件合同",
+              "note": "Initiative、Task 和 Focus 的读入规则"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Graph Reading",
+          "parent": "Review Workbench",
+          "summary": "Graph Reading 在浏览器中使用共用卡片和场景渲染组织普通层级、搜索投影、层级聚焦、关系调查和文件反查。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function graphView"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Browse Instances",
+          "parent": "Review Workbench",
+          "summary": "Browse Instances 负责已打开资源的身份、激活、关闭及挂载生命周期，由工作台 provider 注入阅读行为。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/browse-instances.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function browseInstances"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Workbench Navigation",
+          "parent": "Review Workbench",
+          "summary": "Workbench Navigation 管理左栏轨道及目录，活动阅读实例与导航目录具有各自状态。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "function showNavigator"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Work Reading",
+          "parent": "Review Workbench",
+          "summary": "Work Reading 把 Work Monitor 返回的工作项呈现为工作目录、正文和普通浏览实例。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/work-monitor.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export async function readWork"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "reading-concepts",
+      "base_revision": 5,
+      "committed_revision": 6,
+      "changes": [
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Graph Revision",
+          "parent": "Projects and Storage",
+          "summary": "Graph Revision 是项目工程知识的版本，用于图编辑、查询续页和工作台一致性校验。显式复核也能推进修订。",
+          "sources": [
+            {
+              "path": "src/project_preview/codegraph/edit.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def edit"
+              ]
+            },
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "consumer"
+              ],
+              "symbols": [
+                "function useRevision"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "revision",
+              "note": "图知识事务及读取的修订"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "File Baseline",
+          "parent": "Review and Health",
+          "summary": "File Baseline 是显式复核保存的源码内容摘要，健康检查将当前文件与基线比较。",
+          "sources": [
+            {
+              "path": "src/project_preview/codegraph/review.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def execute"
+              ]
+            },
+            {
+              "path": "src/project_preview/codegraph/health.py",
+              "roles": [
+                "consumer"
+              ],
+              "symbols": [
+                "def _changed"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "文件基线",
+              "note": "已复核内容摘要"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Task Identity",
+          "parent": "Work File Contract",
+          "summary": "Task Identity 取自正式文件名里的稳定编号，文件可以迁移；重复文件编号会使读取产生歧义。",
+          "sources": [
+            {
+              "path": "src/project_preview/work_monitor.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def scan_tasks"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "Task 编号",
+              "note": "从正式文件名识别稳定编号"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Initiative Membership",
+          "parent": "Work File Contract",
+          "summary": "Initiative Membership 来自各正式清单，可跨组收录同一 Task。重复清单成员、成员缺失或歧义均可诊断。",
+          "sources": [
+            {
+              "path": "src/project_preview/work_monitor.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def resolve_members"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "多归属",
+              "note": "多个 Initiative 清单收录同一个 Task ID"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Public Focus",
+          "parent": "Work Monitor",
+          "summary": "Public Focus 读取工作树公开选择并验证收录关系，供工作目录和普通工作标签展示。",
+          "sources": [
+            {
+              "path": "src/project_preview/work_monitor.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def focus"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "Focus",
+              "note": "工作文件声明的公开选择"
+            },
+            {
+              "text": "公开焦点",
+              "note": "工作文件声明的公开选择"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Work Snapshot",
+          "parent": "Work Monitor",
+          "summary": "Work Snapshot 从正式工作文件及诊断派生，为工作查询续读检测变化。",
+          "sources": [
+            {
+              "path": "src/project_preview/work_monitor.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def work_monitor"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "快照",
+              "note": "工作文件读取的一致性凭据"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Graph Renderer",
+          "parent": "Graph Reading",
+          "summary": "Graph Renderer 用共用场景组织卡片测量、布局、SVG 边、视口与定位，工作台和文件反查各自持有渲染实例。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function graphRenderer"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "图渲染",
+              "note": "共用图形布局、边和视口实现"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Graph Element Cards",
+          "parent": "Graph Reading",
+          "summary": "Graph Element Cards 使用一个构造入口呈现图形项目、节点或文件。场景决定内容密度、标签、提示及操作。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function createGraphCard"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "图卡片",
+              "note": "绘制图形场景中的可交互元素"
+            },
+            {
+              "text": "card",
+              "note": "图形画布上的元素卡片"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Graph Resource and Placement",
+          "parent": "Graph Reading",
+          "summary": "Graph Resource and Placement 区分文件或概念资源与场景中的位置。路径投影以稳定键汇合共享祖先和共享文件终点。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function pathScene"
+              ]
+            },
+            {
+              "path": "src/project_preview/static/file-reverse.js",
+              "roles": [
+                "consumer"
+              ],
+              "symbols": [
+                "function draw"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Path Projection",
+          "parent": "Graph Reading",
+          "summary": "Path Projection 用真实祖先路径构造树形共享场景，供搜索投影和文件反查使用。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function pathScene"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "路径并集",
+              "note": "搜索与反查共用的路径场景"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Search Projection",
+          "parent": "Graph Reading",
+          "summary": "Search Projection 读取搜索命中及其真实祖先，经共享路径场景在浏览器绘制层级。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "function drawProjection"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "搜索投影",
+              "note": "将已加载结果和真实祖先绘成层级图"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Hierarchy Focus",
+          "parent": "Graph Reading",
+          "summary": "Hierarchy Focus 以指定概念和当前修订读取路径，显示父级、目标、兄弟、子项和源码，并定位视口。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "async function locateHierarchy"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "Focus",
+              "note": "浏览器定位目标及其层级上下文"
+            },
+            {
+              "text": "层级聚焦",
+              "note": "在局部层级图定位概念"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Observation Graph",
+          "parent": "Graph Reading",
+          "summary": "Observation Graph 围绕指定节点绘制父子归属、依赖、使用、相关和源码，实际场景使用共用 renderer。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "async function loadNeighborhood"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Structure Graph",
+          "parent": "Graph Reading",
+          "summary": "Structure Graph 维护普通层级的展开分支及续页，并用公共 renderer 呈现当前结构。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "function structureGraph"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "File Reverse Graph",
+          "parent": "Graph Reading",
+          "summary": "File Reverse Graph 消费源码反查的映射路径，使用共享场景与文件终点，并在实例关闭时释放渲染器。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/file-reverse.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function fileReverse"
+              ]
+            }
+          ],
+          "aliases": [
+            {
+              "text": "源码反查",
+              "note": "浏览器的映射路径与文件共享终点"
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Reading Consistency",
+          "parent": "Review Workspace",
+          "summary": "Reading Consistency 用项目 epoch、图修订、请求序号与实例生存期约束读取，避免迟到结果覆盖当前项目、选择或标签。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "async function call"
+              ]
+            },
+            {
+              "path": "src/project_preview/static/browse-instances.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function browseInstances"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Reading Providers",
+          "parent": "Browse Instances",
+          "summary": "Reading Providers 将资源类型接入实例读取、捕获与恢复。实例管理接收 provider，具体业务读取由工作台和对应视图负责。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "const providers",
+                "async function mountReading"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Directory Rows",
+          "parent": "Workbench Navigation",
+          "summary": "Directory Rows 提供共用的单行目录节点、图标、展开、打开动作及选中标记，供工程、文件和工作目录使用。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/graph-view.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "export function directoryRow"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "create",
+          "type": "Concept",
+          "name": "Workbench Layout",
+          "parent": "Review Workbench",
+          "summary": "Workbench Layout 控制三栏、栏宽、折叠、拖拽和尺寸测量，由工作台读取当前布局设置。",
+          "sources": [
+            {
+              "path": "src/project_preview/static/codegraph-workspace.js",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "function measurePanes",
+                "function bindDrag"
+              ]
+            }
+          ]
+        },
+        {
+          "op": "update",
+          "name": "Concept Cards",
+          "aliases": [
+            {
+              "text": "卡片"
+            },
+            {
+              "text": "复核",
+              "note": "查看上次登记的概念复核时间"
+            },
+            {
+              "text": "card",
+              "note": "MCP 和 Inspector 对工程节点的语义卡片"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stage": "reading-relations",
+      "base_revision": 6,
+      "committed_revision": 7,
+      "changes": [
+        {
+          "op": "link",
+          "from": "Search Projection",
+          "to": "Graph Search",
+          "note": "搜索候选提供待绘制的命中节点。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Search Projection",
+          "to": "Hierarchy Paths",
+          "note": "readPaths 读取命中节点真实祖先，校验查询图修订。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Search Projection",
+          "to": "Path Projection",
+          "note": "drawProjection 以共享 pathScene 构造搜索场景。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "File Reverse Graph",
+          "to": "Path Projection",
+          "note": "反查结果在 pathScene 中聚合祖先及共享文件终点。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "File Reverse Graph",
+          "to": "File Reverse Lookup",
+          "note": "反查图使用文件反查的实际映射与归属。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Path Projection",
+          "to": "Graph Resource and Placement",
+          "note": "场景键支持多个位置及共享终点。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Path Projection",
+          "to": "Graph Renderer",
+          "note": "投影构造的共享场景交由 renderer 绘制。",
+          "relation": "related_to"
+        },
+        {
+          "op": "link",
+          "from": "Graph Renderer",
+          "to": "Graph Element Cards",
+          "note": "renderer 通过 createGraphCard 构造和更新场景元素。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Hierarchy Focus",
+          "to": "Hierarchy Paths",
+          "note": "层级定位读取目标与其真实祖先。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Hierarchy Focus",
+          "to": "Graph Renderer",
+          "note": "局部层级共用场景和视口定位。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Hierarchy Focus",
+          "to": "Public Focus",
+          "note": "前者定位浏览器层级，后者由项目工作文件声明。",
+          "relation": "related_to"
+        },
+        {
+          "op": "link",
+          "from": "Hierarchy Focus",
+          "to": "Concept Cards",
+          "note": "层级定位按图修订使用节点卡片和分组续读。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Structure Graph",
+          "to": "Graph Renderer",
+          "note": "普通层级复用卡片、边与视口。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Observation Graph",
+          "to": "Graph Renderer",
+          "note": "观察图复用同一渲染器和图元素。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Concept Cards",
+          "to": "Graph Element Cards",
+          "note": "工程节点的结构化数据与图形绘制组件承担不同职责。",
+          "relation": "related_to"
+        },
+        {
+          "op": "link",
+          "from": "Graph Revision",
+          "to": "File Baseline",
+          "note": "图修订约束工程知识；文件基线保存已复核的实际内容摘要。",
+          "relation": "related_to"
+        },
+        {
+          "op": "link",
+          "from": "Graph Revision",
+          "to": "Work Snapshot",
+          "note": "项目工作文件快照独立于工程图修订。",
+          "relation": "related_to"
+        },
+        {
+          "op": "link",
+          "from": "File Baseline",
+          "to": "Live Read Guard",
+          "note": "基线收集前后核对文件路径和实际打开对象的稳定性。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "File Reverse Lookup",
+          "to": "Source Mappings",
+          "note": "反查按已登记的源码映射决定哪些 Concept 关联指定文件。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "File Reverse Lookup",
+          "to": "Node Hierarchy",
+          "note": "每项映射可读取节点的真实祖先路径。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Initiative Membership",
+          "to": "Task Identity",
+          "note": "成员解析使用正式任务编号，检查缺失与歧义。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Public Focus",
+          "to": "Initiative Membership",
+          "note": "组合焦点要求指定的组确实收录指定 Task。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Work Reading",
+          "to": "Public Focus",
+          "note": "公开焦点标签显示读取结果。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Work Reading",
+          "to": "Initiative Membership",
+          "note": "目录在各收录组下分别呈现任务。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Work Reading",
+          "to": "Work Snapshot",
+          "note": "续读与正文使用工作读取的一致性语境。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Reading Providers",
+          "to": "Reading Consistency",
+          "note": "实例挂载复用项目和实例的读响应防护。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Workbench Navigation",
+          "to": "Directory Rows",
+          "note": "不同导航树共用行及展开交互。",
+          "relation": "depends_on"
+        },
+        {
+          "op": "link",
+          "from": "Workbench Layout",
+          "to": "Review Workspace",
+          "note": "工作台装配合用布局测量及侧栏可见性。",
+          "relation": "related_to"
+        }
+      ]
+    },
+    {
+      "stage": "selected-review",
+      "base_revision": 7,
+      "committed_revision": 8,
+      "changes": [
+        {
+          "op": "review",
+          "name": "Work File Contract"
+        },
+        {
+          "op": "review",
+          "name": "Task Identity"
+        },
+        {
+          "op": "review",
+          "name": "Initiative Membership"
+        },
+        {
+          "op": "review",
+          "name": "Public Focus"
+        },
+        {
+          "op": "review",
+          "name": "Work Snapshot"
+        },
+        {
+          "op": "review",
+          "name": "Browse Instances"
+        }
+      ]
+    },
+    {
+      "stage": "mapping-notes",
+      "base_revision": 8,
+      "committed_revision": 9,
+      "changes": [
+        {
+          "op": "map",
+          "name": "Node Hierarchy",
+          "path": "src/project_preview/codegraph/nodes.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def ancestors"
+          ],
+          "note": "查看怎样从节点身份展开实际祖先路径。"
+        },
+        {
+          "op": "map",
+          "name": "Hierarchy Paths",
+          "path": "src/project_preview/codegraph/ui.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def hierarchy_paths"
+          ],
+          "note": "查看指定修订下读取真实祖先和在多条路径间合并节点。"
+        },
+        {
+          "op": "map",
+          "name": "Multi-center Observation",
+          "path": "src/project_preview/codegraph/observation.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def focus_document"
+          ],
+          "note": "查看多个观察中心如何形成有界、可继续阅读的文本。"
+        },
+        {
+          "op": "map",
+          "name": "File Reverse Lookup",
+          "path": "src/project_preview/codegraph/file_reverse.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def reverse_files"
+          ],
+          "note": "查看如何按角色读取映射并为每个关联节点构造祖先路径。"
+        },
+        {
+          "op": "map",
+          "name": "Work File Contract",
+          "path": "src/project_preview/work_monitor.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "class WorkScan"
+          ],
+          "note": "查看正式工作文件的读取范围、身份和诊断。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Reading",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function graphView"
+          ],
+          "note": "查看常驻场景工作台怎样创建 renderer，切换结构图和观察图。"
+        },
+        {
+          "op": "map",
+          "name": "Browse Instances",
+          "path": "src/project_preview/static/browse-instances.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function browseInstances"
+          ],
+          "note": "查看标签登记、激活、状态捕获和过期挂载错误的处理。"
+        },
+        {
+          "op": "map",
+          "name": "Workbench Navigation",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "function showNavigator"
+          ],
+          "note": "查看目录轨道、滚动位置和视图显隐如何切换。"
+        },
+        {
+          "op": "map",
+          "name": "Work Reading",
+          "path": "src/project_preview/static/work-monitor.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export async function readWork"
+          ],
+          "note": "查看工作标签如何读取正文、显示收录关系并继续浏览。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Revision",
+          "path": "src/project_preview/codegraph/edit.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def edit"
+          ],
+          "note": "查看写入批次怎样验证预期修订并递增实际修订。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Revision",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "consumer"
+          ],
+          "symbols": [
+            "function useRevision"
+          ],
+          "note": "查看浏览器怎样保留并展示来自服务的图修订。"
+        },
+        {
+          "op": "map",
+          "name": "File Baseline",
+          "path": "src/project_preview/codegraph/review.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def execute"
+          ],
+          "note": "查看内容摘要如何捕获，并在提交前再次确认映射与文件签名。"
+        },
+        {
+          "op": "map",
+          "name": "File Baseline",
+          "path": "src/project_preview/codegraph/health.py",
+          "roles": [
+            "consumer"
+          ],
+          "symbols": [
+            "def _changed"
+          ],
+          "note": "查看当前实际内容怎样与已复核摘要比较。"
+        },
+        {
+          "op": "map",
+          "name": "Task Identity",
+          "path": "src/project_preview/work_monitor.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def scan_tasks"
+          ],
+          "note": "查看稳定编号、路径、状态及重复编号的提取。"
+        },
+        {
+          "op": "map",
+          "name": "Initiative Membership",
+          "path": "src/project_preview/work_monitor.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def resolve_members"
+          ],
+          "note": "查看多组收录怎样登记到同一 Task，以及丢失或歧义成员的处理。"
+        },
+        {
+          "op": "map",
+          "name": "Public Focus",
+          "path": "src/project_preview/work_monitor.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def focus"
+          ],
+          "note": "查看双空值、损坏配置和成员关系的判定。"
+        },
+        {
+          "op": "map",
+          "name": "Work Snapshot",
+          "path": "src/project_preview/work_monitor.py",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "def work_monitor"
+          ],
+          "note": "查看扫描结果如何派生快照，以及续读时怎样检查变化。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Renderer",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function graphRenderer"
+          ],
+          "note": "查看场景转 DOM、卡片测量、布局、绘边及视口操作。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Element Cards",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function createGraphCard"
+          ],
+          "note": "查看统一图卡片怎样渲染摘要、别名、密度和键盘操作。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Resource and Placement",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function pathScene"
+          ],
+          "note": "查看资源和位置键怎样去重祖先及汇合文件终点。"
+        },
+        {
+          "op": "map",
+          "name": "Graph Resource and Placement",
+          "path": "src/project_preview/static/file-reverse.js",
+          "roles": [
+            "consumer"
+          ],
+          "symbols": [
+            "function draw"
+          ],
+          "note": "查看反查消费者以文件路径与映射记录组织共享终点。"
+        },
+        {
+          "op": "map",
+          "name": "Path Projection",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function pathScene"
+          ],
+          "note": "查看搜索与反查使用的真实路径合并及树场景构造。"
+        },
+        {
+          "op": "map",
+          "name": "Search Projection",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "function drawProjection"
+          ],
+          "note": "查看命中名称及路径如何经过 pathScene 组装为图。"
+        },
+        {
+          "op": "map",
+          "name": "Hierarchy Focus",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "async function locateHierarchy"
+          ],
+          "note": "查看目标路径、并行分组读取及迟到响应防护。"
+        },
+        {
+          "op": "map",
+          "name": "Observation Graph",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "async function loadNeighborhood"
+          ],
+          "note": "查看直接关系与源码分组怎样读取，再交给共用 renderer。"
+        },
+        {
+          "op": "map",
+          "name": "Structure Graph",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "function structureGraph"
+          ],
+          "note": "查看普通工程层级的展开、分页、场景状态与定位。"
+        },
+        {
+          "op": "map",
+          "name": "File Reverse Graph",
+          "path": "src/project_preview/static/file-reverse.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function fileReverse"
+          ],
+          "note": "查看反查画布怎样挂载、筛选和在标签中止时释放渲染器。"
+        },
+        {
+          "op": "map",
+          "name": "Reading Consistency",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "async function call"
+          ],
+          "note": "查看项目 epoch、缓存键与中止对旧请求的约束。"
+        },
+        {
+          "op": "map",
+          "name": "Reading Consistency",
+          "path": "src/project_preview/static/browse-instances.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function browseInstances"
+          ],
+          "note": "查看激活序号怎样约束挂载完成及错误反馈。"
+        },
+        {
+          "op": "map",
+          "name": "Reading Providers",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "const providers",
+            "async function mountReading"
+          ],
+          "note": "查看具体资源的读取和恢复策略，以及工作台如何挂载和中止当前实例。"
+        },
+        {
+          "op": "map",
+          "name": "Directory Rows",
+          "path": "src/project_preview/static/graph-view.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function directoryRow"
+          ],
+          "note": "查看单行目录内容、展开箭头、独立操作与选中态的装配。"
+        },
+        {
+          "op": "map",
+          "name": "Workbench Layout",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "function measurePanes",
+            "function bindDrag"
+          ],
+          "note": "查看栏宽测量、折叠、拖拽和无障碍属性如何更新。"
+        }
+      ]
+    },
+    {
+      "stage": "selected-review-after-mapping",
+      "base_revision": 9,
+      "committed_revision": 10,
+      "changes": [
+        {
+          "op": "review",
+          "name": "Work File Contract"
+        },
+        {
+          "op": "review",
+          "name": "Task Identity"
+        },
+        {
+          "op": "review",
+          "name": "Initiative Membership"
+        },
+        {
+          "op": "review",
+          "name": "Public Focus"
+        },
+        {
+          "op": "review",
+          "name": "Work Snapshot"
+        },
+        {
+          "op": "review",
+          "name": "Browse Instances"
+        }
+      ]
+    }
+  ]
+}
