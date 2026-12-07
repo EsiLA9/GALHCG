@@ -1,9 +1,12 @@
 import json
+import os
+import shutil
 import tempfile
 import threading
 import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
+from importlib.resources import files
 from pathlib import Path
 from unittest.mock import patch
 
@@ -62,6 +65,40 @@ class CodeGraphUiTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("/api/work-monitor", {**arguments, "revision": 0})[1])["error"],
                          "invalid_input")
 
+    def test_dev_preview_tracks_styles_and_page_separately(self):
+        self.assertEqual(self.request("/__dev/version")[0], 404)
+        package = self.root.parent / "package"
+        static = package / "static"
+        shutil.copytree(files("project_preview").joinpath("static"), static)
+
+        def start_dev():
+            with patch("project_preview.ui_server.files", return_value=package):
+                self.server.RequestHandlerClass = make_handler(self.projects, "token", dev=True)
+
+        def version():
+            status, body = self.request("/__dev/version")
+            self.assertEqual(status, 200)
+            return json.loads(body)
+
+        def touch_asset(name):
+            asset = static / name
+            stamp = asset.stat().st_mtime_ns + 2_000_000_000
+            os.utime(asset, ns=(stamp, stamp))
+
+        start_dev()
+        self.assertIn(b'data-dev-page=', self.request("/")[1])
+        initial = version()
+        touch_asset("codegraph.css")
+        css = version()
+        self.assertEqual(css["page"], initial["page"])
+        self.assertNotEqual(css["style"], initial["style"])
+        touch_asset("graph-view.js")
+        script = version()
+        self.assertNotEqual(script["page"], css["page"])
+        self.assertEqual(script["style"], css["style"])
+        start_dev()
+        self.assertNotEqual(version()["page"], script["page"])
+
     def test_work_links_recognize_existing_project_files_only(self):
         for path in ("ai/plan/task-0001-work.md", "ai/initiatives/group/README.md", "ai/guide/笔记.md"):
             file = self.root / path
@@ -118,6 +155,24 @@ class CodeGraphUiTests(unittest.TestCase):
         self.assertEqual(read(revision=0)["error"], "revision_conflict")
         self.assertEqual(read(names=["Missing"])["error"], "name_not_found")
         self.assertEqual(self.request("/api/hierarchy-paths", arguments, token="incorrect")[0], 403)
+
+    def test_card_alias_labels_are_only_added_to_browser_lists(self):
+        self.assertTrue(invoke(self.projects, "graph_edit", {
+            "project_id": "demo", "revision": 0, "changes": [
+                {"op": "create", "type": "Module", "name": "Top", "summary": "Module",
+                 "aliases": [{"text": "Root alias", "note": "Module context"}]},
+                {"op": "create", "type": "Concept", "name": "Leaf", "summary": "Concept", "parent": "Top",
+                 "aliases": [{"text": "Child alias", "note": "Concept context"}]},
+            ],
+        })["committed"])
+        project = {"project_id": "demo", "revision": 1}
+        children = {**project, "name": "Top", "view": "children"}
+        modules = json.loads(self.request("/api/project", project)[1])["modules"]
+        rows = json.loads(self.request("/api/inspect", children)[1])["children"]
+        self.assertEqual(modules[0]["alias_labels"], ["Root alias"])
+        self.assertEqual(rows[0]["alias_labels"], ["Child alias"])
+        self.assertNotIn("alias_labels", invoke(self.projects, "graph_project", project)["modules"][0])
+        self.assertNotIn("alias_labels", invoke(self.projects, "graph_inspect", children)["children"][0])
 
     def test_file_reverse_roles_ancestry_coverage_and_continuation(self):
         source = self.root / "pkg_%"

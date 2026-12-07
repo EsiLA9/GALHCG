@@ -25,10 +25,15 @@ def _conflict(revision: int) -> dict:
     return {"ok": False, "error": "revision_conflict", "message": "图已变化，请重新查询。", "revision": revision}
 
 
+def _alias_labels(row) -> dict:
+    labels = [alias["text"] for alias in json.loads(row["aliases_json"])]
+    return {"alias_labels": labels} if labels else {}
+
+
 def graph_project(
     projects: Projects, *, workspace_path: str | Path | None = None, project_id: str | None = None,
     limit: int = 12, offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES,
-    view: str = "modules",
+    view: str = "modules", card_aliases: bool = False,
 ) -> dict:
     try:
         if (workspace_path is None) == (project_id is None):
@@ -58,23 +63,27 @@ def graph_project(
                                         budget=output_budget, root_available=root_available)
         result = {key: project[key] for key in ("project_id", "name", "root", "summary", "revision")}
         result.update(ok=True, root_available=root_available)
-        return page(result, "modules", [{"name": row["name"], "summary": row["summary"]} for row in rows[:limit]],
+        modules = [{"name": row["name"], "summary": row["summary"]} |
+                   (_alias_labels(row) if card_aliases else {}) for row in rows[:limit]]
+        return page(result, "modules", modules,
                     offset=offset, more=len(rows) > limit, budget=output_budget)
     except CodeGraphError as exc:
         return _error(exc)
 
 
-def _children(connection: Connection, project_id: str, node_id: int, limit: int, offset: int = 0) -> list[dict]:
+def _children(connection: Connection, project_id: str, node_id: int, limit: int, offset: int = 0,
+              *, card_aliases: bool = False) -> list[dict]:
     rows = connection.execute(
         """
-        SELECT child.name, child.type, child.summary,
+        SELECT child.name, child.type, child.summary, child.aliases_json,
                EXISTS(SELECT 1 FROM nodes WHERE project_id = :project AND parent_id = child.node_id) AS has_children
         FROM nodes AS child WHERE child.project_id = :project AND child.parent_id = :node
         ORDER BY child.name_key LIMIT :limit OFFSET :offset
         """,
         {"project": project_id, "node": node_id, "limit": limit, "offset": offset},
     )
-    return [dict(row) | {"has_children": bool(row["has_children"])} for row in rows]
+    return [{"name": row["name"], "type": row["type"], "summary": row["summary"],
+             "has_children": bool(row["has_children"])} | (_alias_labels(row) if card_aliases else {}) for row in rows]
 
 
 def _total_groups(connection: Connection, project_id: str, node_id: int) -> dict:
@@ -140,7 +149,7 @@ def _card(connection: Connection, project_id: str, node, result: dict, limit: in
 def graph_inspect(
     projects: Projects, project_id: str, name: str | None = None, *, path: str | None = None,
     view: str = "card", limit: int | None = None,
-    offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES,
+    offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES, card_aliases: bool = False,
 ) -> dict:
     try:
         if view not in ("card", "children", "relations", "files") or (view == "card" and offset != 0):
@@ -171,7 +180,7 @@ def graph_inspect(
                 return _card(connection, project_id, node, result, limit, output_budget)
             sql_offset = min(offset, _SQLITE_MAX)
             if view == "children":
-                rows = _children(connection, project_id, node["node_id"], limit + 1, sql_offset)
+                rows = _children(connection, project_id, node["node_id"], limit + 1, sql_offset, card_aliases=card_aliases)
                 for child in rows:
                     child["parent"] = node["name"]
             elif view == "relations":

@@ -71,10 +71,15 @@ export function fileReverse({host, call, ref, saved, live, signal, locate, openF
 
   function draw(data, initial) {
     const files = new Map(records.map(row => [row.path, row.file]));
-    if (ref.kind === "file" && !files.size) files.set(data.path, null);
+    const placeholder = ref.kind === "file" && !files.size;
+    if (placeholder) files.set(data.path, null);
+    const openTarget = placeholder ? () => {
+      status.textContent = data.total ? "当前角色筛选下无关联节点，可切换到「全开」查看。" :
+        "未找到与此文件关联的工程节点。";
+    } : openFile;
     firstFile = files.size ? "file:" + files.keys().next().value : null;
     renderer.render(pathScene({projectId: ref.project, revision: data.revision, projectName: data.project,
-      paths: records, files, pick: locate, locate, openFile, selected: null}));
+      paths: records, files, pick: locate, locate, openFile: openTarget, selected: null}));
     if (initial) {
       if (saved) renderer.setViewport(saved.zoom ?? 1, saved.left, saved.top);
       else renderer.reveal(firstFile);

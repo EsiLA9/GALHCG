@@ -467,6 +467,38 @@ const instances = browseInstances({
   mount: mountReading, onError: report,
 });
 
+const devReadingKey = "galhcg.dev.reading.v1";
+const devPreview = Boolean(document.querySelector("script[data-dev-page]"));
+if (devPreview) {
+  window.addEventListener("pagehide", () => {
+    const active = instances.current();
+    if (!active) return;
+    try {
+      sessionStorage.setItem(devReadingKey, JSON.stringify({
+        kind: active.kind, ref: active.ref, reading: instances.capture(),
+        navigator: navigatorMode, layout: workspace.dataset.layout,
+      }));
+    } catch {
+      // Browsing still works when storage is disabled or full.
+    }
+  });
+}
+
+function restoreDevReading() {
+  if (!devPreview) return false;
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(devReadingKey));
+    sessionStorage.removeItem(devReadingKey);
+  } catch {
+    return false;
+  }
+  if (!saved?.ref || !projects.has(saved.ref.project) || !Object.hasOwn(providers, saved.kind)) return false;
+  if (["directory", "search", "files", "work"].includes(saved.navigator)) showNavigator(saved.navigator);
+  if (["three", "browse", "focus"].includes(saved.layout)) setLayout(saved.layout);
+  return instances.open(saved.kind, saved.ref, saved.reading, false);
+}
+
 function openWork(view, id, group) {
   const existing = instances.recent("work", state.project, item => item.ref.view === view && item.ref.id === id);
   if (existing) {
@@ -663,7 +695,8 @@ function drawFocus(reading) {
   function add(key, row, kind, density, focused = false) {
     const name = row.name;
     cards.set(key, {key, resource: row.path ? {kind, path: row.path} : {kind, name},
-      content: {title: row.path || name, type: kind === "Project" ? "项目" : kind, summary: row.summary || row.note},
+      content: {title: row.path || name, type: kind === "Project" ? "项目" : kind, summary: row.summary || row.note,
+        aliases: row.aliases?.map(alias => alias.text)},
       presentation: {density}, state: {selected: name === state.selected?.name && kind !== "Project", focused},
       actions: {open: () => row.path ? openFile(row.path) : kind !== "Project" && select(name),
         locate: name && kind !== "Project" ? () => locateHierarchy(name) : null}});
@@ -1256,6 +1289,7 @@ request("projects", {}).then(data => {
     projectSelect.append(option);
   }
   projectSelect.disabled = newButton.disabled = !data.projects.length;
+  if (restoreDevReading()) return;
   if (data.projects.length) return changeProject(data.projects[0].project_id);
   get("#workspace-empty").hidden = false;
   report(new Error("请先用 project add 登记项目。"));

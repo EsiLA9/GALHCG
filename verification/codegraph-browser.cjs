@@ -60,7 +60,11 @@ async function verify(page) {
   await click(page, "在层级图定位");
   await page.getByText("层级定位 · Game Save", {exact: true}).first().waitFor();
   assert.equal(await graph.getAttribute("data-graph-layout"), "focus");
-  await graph.locator('.graph-card-focus[data-name="Game Save"]').waitFor();
+  const focused = graph.locator('.graph-card-focus[data-name="Game Save"]');
+  await focused.waitFor();
+  const pill = focused.locator(".graph-card-alias").filter({hasText: "保存"});
+  await pill.first().waitFor();
+  assert.equal(await pill.first().evaluate(node => getComputedStyle(node).borderRadius), "4px");
   await page.locator("#search-items").getByRole("button", {name: /Definition Editing/}).click();
   await graph.locator('.graph-card-focus[data-name="Definition Editing"]').waitFor();
   await click(page, "返回搜索汇总");
@@ -604,6 +608,11 @@ async function verifyFileDirectory(page) {
   await page.getByRole("button", {name: "查看项目根文件", exact: true}).click();
   await reverse.getByRole("heading", {name: "文件夹反查", exact: true}).waitFor();
   await reverse.getByText(/文件覆盖/).waitFor();
+  await tree.getByRole("button", {name: "README.md", exact: true}).click();
+  const emptyFile = reverse.locator('.graph-element-card[data-kind="File"] .graph-card-choice');
+  await emptyFile.press("Enter");
+  await reverse.getByText("未找到与此文件关联的工程节点。", {exact: true}).waitFor();
+  assert.equal(await tabs.getByRole("tab", {selected: true}).innerText().then(text => text.includes("README.md")), true);
   await project.selectOption("other");
   await tree.getByText("此目录为空。").waitFor();
   assert.equal(await world.count(), 0);

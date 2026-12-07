@@ -240,6 +240,11 @@
 .codegraph-canvas .graph-element-card[data-density="summary"] .graph-card-sub {
   display: -webkit-box; overflow: hidden; -webkit-line-clamp: var(--card-summary-lines, 2);
 }
+.graph-card-aliases { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.graph-card-alias {
+  min-width: 0; max-width: 100%; padding: 2px 5px; border-radius: 4px;
+  background: var(--bluegrey-wash); color: var(--muted); font-size: 11px; overflow-wrap: anywhere;
+}
 .graph-element-card.graph-card-match .graph-card-name {
   text-decoration: underline; text-decoration-color: var(--mineral);
 }

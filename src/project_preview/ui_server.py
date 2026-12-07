@@ -4,6 +4,8 @@ import hmac
 import json
 import logging
 import mimetypes
+import socket
+import time
 import webbrowser
 from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,14 +16,27 @@ from urllib.parse import urlsplit
 logger = logging.getLogger(__name__)
 
 
+class LocalThreadingHTTPServer(ThreadingHTTPServer):
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def local_handler(session_token: str, *, page_name: str, assets: set[str], dispatch, dev: bool,
                   request_bytes: int) -> type[BaseHTTPRequestHandler]:
     static = files("project_preview").joinpath("static")
-    watched = (page_name, *sorted(assets), "dev-reload.js")
+    styles = sorted(name for name in assets if name.endswith(".css"))
+    scripts = (page_name, "dev-reload.js", *sorted(assets - set(styles)))
+    started = time.time_ns()
 
-    def dev_version() -> str | None:
+    def dev_version() -> dict[str, str] | None:
+        def signature(names) -> str:
+            return "-".join(str(static.joinpath(name).stat().st_mtime_ns) for name in names)
+
         try:
-            return "-".join(str(static.joinpath(name).stat().st_mtime_ns) for name in watched)
+            return {"page": f"{started}-{signature(scripts)}", "style": signature(styles)}
         except (AttributeError, OSError):
             return None
 
@@ -73,13 +88,15 @@ def local_handler(session_token: str, *, page_name: str, assets: set[str], dispa
             try:
                 if dev and path == "/__dev/version":
                     version = dev_version()
-                    self._json({"version": version}, 200 if version is not None else 503)
+                    self._json(version if version is not None else {}, 200 if version is not None else 503)
                     return
                 if path == "/":
                     page = static.joinpath(page_name).read_text(encoding="utf-8")
                     page = page.replace("__LOCAL_UI_TOKEN__", session_token)
                     if dev:
-                        script = f'<script defer src="/assets/dev-reload.js" data-version="{dev_version() or ""}"></script>'
+                        version = dev_version() or {"page": "", "style": ""}
+                        script = (f'<script defer src="/assets/dev-reload.js" data-dev-page="{version["page"]}" '
+                                  f'data-dev-style="{version["style"]}"></script>')
                         page = page.replace("</head>", script + "\n</head>", 1)
                     self._send(page.encode("utf-8"), "text/html; charset=utf-8")
                     return
@@ -130,7 +147,7 @@ def local_handler(session_token: str, *, page_name: str, assets: set[str], dispa
 
 
 def serve_handler(handler, database, *, port: int = 0, open_browser: bool = True) -> None:
-    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+    with LocalThreadingHTTPServer(("127.0.0.1", port), handler) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
         logger.info("CodeGraph database: %s", database)
         logger.info("Local semantic review UI is available at %s", url)

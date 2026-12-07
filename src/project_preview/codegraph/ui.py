@@ -185,7 +185,7 @@ def make_handler(projects: Projects, token: str, *, dev: bool = False):
             return work_links(projects, body)
         if path == "/api/hierarchy-paths":
             return hierarchy_paths(projects, body)
-        return invoke(projects, ROUTES.get(path, ""), body)
+        return invoke(projects, ROUTES.get(path, ""), body, card_aliases=True)
 
     return local_handler(
         token, dev=dev, page_name="codegraph.html", assets=ASSETS,

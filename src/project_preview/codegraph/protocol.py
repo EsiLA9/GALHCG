@@ -222,14 +222,14 @@ class WorkArgs(Closed):
 
 
 def _inspect(projects: Projects, *, project_id: str, name=None, names=None, path=None, view="card",
-             limit=None, offset=0, revision=None) -> dict:
+             limit=None, offset=0, revision=None, card_aliases=False) -> dict:
     if view == "observation":
         if name is None and path is None and names is not None:
             return observe(projects, project_id, names, limit=32 if limit is None else limit,
                            offset=offset, revision=revision)
     elif names is None and (name is None) != (path is None):
         return graph_inspect(projects, project_id, name, path=path, view=view, limit=limit, offset=offset,
-                             revision=revision)
+                             revision=revision, card_aliases=card_aliases)
     return {"ok": False, "error": "invalid_input", "message": "观察视图使用 names，文件视图可使用 path 反查，其他调用使用 name。"}
 
 
@@ -259,7 +259,7 @@ def _search(projects: Projects, values: dict) -> dict:
     return search_files(projects, **values)
 
 
-def invoke(projects: Projects, tool: str, arguments: dict) -> dict:
+def invoke(projects: Projects, tool: str, arguments: dict, *, card_aliases: bool = False) -> dict:
     spec = TOOLS.get(tool)
     if spec is None:
         return {"ok": False, "error": "invalid_input", "message": "未知工具。"}
@@ -276,4 +276,6 @@ def invoke(projects: Projects, tool: str, arguments: dict) -> dict:
             if len(location) > 1 and location[0] == "changes" and isinstance(location[1], int):
                 result["operation"] = location[1]
         return result
+    if card_aliases and tool in {"graph_project", "graph_inspect"}:
+        values["card_aliases"] = True
     return _search(projects, values) if function is None else function(projects, **values)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 import json
 import logging
 import sys
@@ -56,7 +57,12 @@ def main(argv: list[str] | None = None) -> int:
             from .ui import serve_ui
 
             logging.basicConfig(level=logging.INFO)
-            serve_ui(projects, port=args.port, open_browser=not args.no_browser, dev=args.dev)
+            try:
+                serve_ui(projects, port=args.port, open_browser=not args.no_browser, dev=args.dev)
+            except OSError as exc:
+                if args.port and (exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) in (10013, 10048)):
+                    parser.error(f"无法监听本地端口 {args.port}，请检查端口占用或更换 --port。")
+                raise
             return 0
         if args.command != "project":
             from .server import run_stdio

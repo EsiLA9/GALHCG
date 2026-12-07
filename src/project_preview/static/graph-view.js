@@ -25,9 +25,10 @@ function cardText(host) {
   const title = element("strong", "graph-card-name");
   const type = element("span", "graph-card-type");
   const summary = element("span", "graph-card-sub");
+  const aliases = element("span", "graph-card-aliases");
   heading.append(title, type);
-  host.append(heading, summary);
-  return {title, type, summary};
+  host.append(heading, summary, aliases);
+  return {title, type, summary, aliases};
 }
 
 export function createGraphCard() {
@@ -78,6 +79,12 @@ export function createGraphCard() {
       text.summary.textContent = [content.summary, content.detail].filter(Boolean).join("\n");
       text.summary.hidden = presentation.density === "compact" || !text.summary.textContent;
       card.title = presentation.density === "summary" ? text.summary.textContent : "";
+      const aliases = presentation.density === "full" ? content.aliases || [] : [];
+      text.aliases.hidden = !aliases.length;
+      if (aliases.length !== text.aliases.childElementCount ||
+          aliases.some((alias, index) => alias !== text.aliases.children[index]?.textContent)) {
+        text.aliases.replaceChildren(...aliases.map(alias => element("span", "graph-card-alias", alias)));
+      }
       if (state.expanded == null) choice.removeAttribute("aria-expanded");
       else choice.setAttribute("aria-expanded", String(state.expanded));
 
@@ -382,8 +389,9 @@ export function graphRenderer(stage, canvas, cards, edges) {
 }
 
 export function pathScene({projectId, revision, projectName, paths, files = null, pick, locate, openFile, selected}) {
+  const density = files ? "compact" : "full";
   const root = {key: "root", resource: {kind: "Project"}, content: {title: projectName, type: "项目"},
-    presentation: {density: "compact"}, state: {}, actions: {open() {}}};
+    presentation: {density}, state: {}, actions: {open() {}}};
   const elements = new Map([[root.key, root]]);
   const edges = new Map();
   const columns = [[root.key]];
@@ -399,14 +407,13 @@ export function pathScene({projectId, revision, projectName, paths, files = null
         column.push(key);
         elements.set(key, {key, resource: {kind: node.type, name: node.name},
           content: {title: node.name, type: node.type},
-          presentation: {density: "compact"}, state: {selected: node.name === selected},
+          presentation: {density}, state: {selected: node.name === selected},
           actions: {open: () => pick(node.name), locate: () => locate(node.name)}});
       }
       if (index === route.nodes.length - 1 && route.hit) {
         const item = elements.get(key);
         item.content.summary = route.hit.summary;
         item.content.detail = route.hit.matched.map(match => [match.value, match.alias_note].filter(Boolean).join(" · ")).join(" / ");
-        item.presentation.density = "summary";
         item.state.matched = true;
       }
       connect(from, key, "contains");
@@ -573,7 +580,8 @@ export function graphView({call, select, locate, showFile, report, revision, use
     const add = (key, data, role, focused = false) => {
       elements.push({
         key, resource: data.path ? {kind: "File", path: data.path} : {kind: data.type || "Concept", name: data.name},
-        content: {title: data.name || data.path, type: role, summary: data.summary, detail: data.note},
+        content: {title: data.name || data.path, type: role, summary: data.summary, detail: data.note,
+          aliases: data.aliases?.map(alias => alias.text)},
         presentation: {density: focused ? "full" : "summary", maxWidth: 280},
         state: {selected: data.name === selected, focused},
         actions: {open: () => data.path ? showFile(data.path) : select(data.name),
@@ -818,7 +826,7 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
       resource: item.root ? {kind: "Project", name: data.name} : data.path ? {kind: "File", path: data.path} :
         {kind: data.type, name: data.name},
       content: {title: data.name || data.path, type: item.root ? "项目" : data.path ? data.roles.join(" · ") : data.type,
-        summary: data.summary || data.note},
+        summary: data.summary || data.note, aliases: data.alias_labels},
       presentation: {density: "full"},
       state, actions,
     };
