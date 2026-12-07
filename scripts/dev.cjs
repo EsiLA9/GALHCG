@@ -2,9 +2,11 @@ const { execFile, spawn } = require("node:child_process");
 const { existsSync, watch } = require("node:fs");
 const path = require("node:path");
 
+const root = path.dirname(__dirname);
+
 const python = process.platform === "win32"
-  ? path.join(__dirname, ".venv", "Scripts", "python.exe")
-  : path.join(__dirname, ".venv", "bin", "python");
+  ? path.join(root, ".venv", "Scripts", "python.exe")
+  : path.join(root, ".venv", "bin", "python");
 
 const args = process.argv.slice(2);
 const portArg = args.findIndex(arg => arg === "--port" || arg.startsWith("--port="));
@@ -21,7 +23,7 @@ if (!existsSync(python)) {
 }
 
 function runDev(args) {
-  const src = path.join(__dirname, "src");
+  const src = path.join(root, "src");
   let child;
   let stopping = false;
   let timer;
@@ -42,7 +44,7 @@ function runDev(args) {
 
   function start(first) {
     const run = spawn(python, ["-m", "project_preview", "ui", "--dev", ...args, ...(first ? [] : ["--no-browser"])], {
-      cwd: __dirname,
+      cwd: root,
       env: {...process.env, PYTHONPATH: src},
       stdio: "inherit",
     });

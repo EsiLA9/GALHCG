@@ -51,7 +51,7 @@
 
 项目环顾用 `graph_project(view="overview")`，沿用绝对工作区路径或已识别的项目 ID。单中心或多中心用 `graph_inspect(view="observation", names=[...])`，接受一至八个正式名称。两个视图的续读均使用响应末尾的项目 ID、图修订和偏移。每页以完整片段组成，观察具有同一图修订。新视图在 MCP 发送一份连续文本。默认卡片与模块列表沿用原输出。
 
-从项目根运行 `python verification/codegraph-live.py --observe` 可重建隔离样本并走真实 stdio，参见[实际返回样例](../fixture/galhcg-observation-v01.txt)。样例的人工项目说明仅在隔离库登记。
+从项目根运行 `python verification/codegraph-live.py --observe` 可重建隔离样本并走真实 stdio，参见[实际返回样例](../../../../tests/fixtures/unified-codegraph/galhcg-observation-v01.txt)。样例的人工项目说明仅在隔离库登记。
 
 ## V01 阅读呈现修订要求
 
@@ -67,7 +67,7 @@
 
 先为整次观察确定介绍位置与阅读块顺序，再按预算分页。续页可重述主题、必要章节名和条目归属，完整摘要、关系理由及映射各自只发一次。主动概念无映射时明确提示，预算延迟的映射通过续读取得。
 
-V01-R1 的真实 stdio 对照见[修订前](../fixture/galhcg-reading-before.txt)和[修订后](../fixture/galhcg-reading-after.txt)。两份记录使用相同的隔离图和请求，末段还加入了用于验证父子焦点与共享关系的合成节点。从项目根运行 `python verification/codegraph-live.py --observe-reading` 可重跑这条阅读路径。
+V01-R1 的真实 stdio 对照见[修订前](../../../../tests/fixtures/unified-codegraph/galhcg-reading-before.txt)和[修订后](../../../../tests/fixtures/unified-codegraph/galhcg-reading-after.txt)。两份记录使用相同的隔离图和请求，末段还加入了用于验证父子焦点与共享关系的合成节点。从项目根运行 `python verification/codegraph-live.py --observe-reading` 可重跑这条阅读路径。
 
 ## V02 纯图认知验收结果
 

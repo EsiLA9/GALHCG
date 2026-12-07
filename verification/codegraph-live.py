@@ -16,7 +16,7 @@ from mcp import Client, StdioServerParameters
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "GALHCG-Unified-CodeGraph-Tasks" / "fixture"
+FIXTURES = ROOT / "tests" / "fixtures" / "unified-codegraph"
 PROBES = ("Node Names", "Lateral Relations", "Shared Requests", "Graph Health", "Source Mappings")
 PROJECT_SUMMARY = ("GALHCG 保存项目的模块、概念、关系和源码入口。人类通过本地审阅台浏览和维护这份工程图，"
                    "Agent 通过 MCP 读取同一份知识。两端共用查询和编辑入口，并在需要核实时读取当前项目文件。")

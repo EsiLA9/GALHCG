@@ -9,7 +9,7 @@ Project [1] ── [N] Node ── parent_id ── Node [0..1]
                     └─ SourceLink ── 相对文件路径（真实磁盘，非图节点）
 ```
 
-Project、File 在视图中可临时显示为根/叶，不是普通可编辑 Node。`contains` 由 parent_id 表达；`maps_to` 由 SourceLink 表达，不重复保存通用边。独立 Terms、File、Evidence Owner 均无表。核心 DDL 见 [schema.sql](../fixture/schema.sql)（规范性结构，Python 业务校验补充跨字段约束）。所有事务连接启用 foreign_keys，短写事务，busy_timeout 有界；可使用 WAL。四张业务表，不计 SQLite 内部表。`PRAGMA user_version=1` 仅用于识别新 schema；同时核对表/列结构，避免旧库误开。不提供迁移。新库创建只能在明确新路径；发现已有不匹配库就拒绝。
+Project、File 在视图中可临时显示为根/叶，不是普通可编辑 Node。`contains` 由 parent_id 表达；`maps_to` 由 SourceLink 表达，不重复保存通用边。独立 Terms、File、Evidence Owner 均无表。核心 DDL 见 [schema.sql](../../../../tests/fixtures/unified-codegraph/schema.sql)（规范性结构，Python 业务校验补充跨字段约束）。所有事务连接启用 foreign_keys，短写事务，busy_timeout 有界；可使用 WAL。四张业务表，不计 SQLite 内部表。`PRAGMA user_version=1` 仅用于识别新 schema；同时核对表/列结构，避免旧库误开。不提供迁移。新库创建只能在明确新路径；发现已有不匹配库就拒绝。
 
 ## 2. Project
 
@@ -94,4 +94,4 @@ aliases、roles、symbols 仅为小数组，不需要单独表或反向词典。
 
 SQL 外键、唯一键、type 检查为最后防线；业务唯一写入口必须检查父类型/循环、JSON 数组、名称归一、仅 Concept 源码映射、项目许可路径及递归删除影响。不能给 UI 任意 SQL 写入。path、project_id 永远显式校验；图读不扫描源码，文件读不改图，术语别名不是操作授权。
 
-[实际建图 JSON](../fixture/graph-create.json) 与 [固定源码](../fixture/DemoGame/README.md) 是可执行样例的输入；完整操作协议见 spec03，复核与失败生命周期见 spec02。
+[实际建图 JSON](../../../../tests/fixtures/unified-codegraph/graph-create.json) 与 [固定源码](../../../../tests/fixtures/unified-codegraph/DemoGame/README.md) 是可执行样例的输入；完整操作协议见 spec03，复核与失败生命周期见 spec02。

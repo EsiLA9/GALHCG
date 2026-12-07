@@ -67,7 +67,7 @@ MCP schema 压缩 JSON 为 12,109 字节。已知名称的卡片加源码是两�
 
 读完顶层模块的三页，分别读完示例卡片的子节点、关系和文件页。以修订 1 继续读关系页时，服务返回 `revision_conflict` 和当前修订 3。递归移除 Review and Health 的预览列出 5 个节点、1 条关系和 5 条映射，演示库中未执行移除。在临时库更名 Lateral Relations 后，关系和文件映射仍可查询，文件仍为 `unchanged`，概念的 `reviewed_at` 已清空。
 
-复现数据见 [GALHCG 建图批次](../fixture/galhcg-graph-create.json)。在仓库运行 `python verification/codegraph-live.py` 会通过真实 stdio 在临时库重建，核对三组歧义词、五张卡片的源码定位和更名后的复核状态。该脚本的更名实验不会写入本机演示库。复现脚本和全套 32 项自动化测试均通过。
+复现数据见 [GALHCG 建图批次](../../../../tests/fixtures/unified-codegraph/galhcg-graph-create.json)。在仓库运行 `python verification/codegraph-live.py` 会通过真实 stdio 在临时库重建，核对三组歧义词、五张卡片的源码定位和更名后的复核状态。该脚本的更名实验不会写入本机演示库。复现脚本和全套 32 项自动化测试均通过。
 
 ### 信息交流中的问题
 

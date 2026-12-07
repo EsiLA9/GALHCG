@@ -10,7 +10,7 @@ from project_preview.codegraph.projects import Projects
 from project_preview.codegraph.store import CodeGraphError, Store
 
 
-FIXTURE = Path(__file__).resolve().parents[1] / "GALHCG-Unified-CodeGraph-Tasks" / "fixture"
+FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "unified-codegraph"
 EDITOR = "Payment Editor"
 CONTRACT = "PaymentOptionDef"
 PURCHASE = "Spot Purchase"

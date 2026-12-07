@@ -11,7 +11,7 @@
 - [06-language-and-concepts](spec/06-language-and-concepts.md)：统一术语、歧义及人机沟通的具体设计。
 - [07-progressive-observation](spec/07-progressive-observation.md) 定义下一阶段的连续文本观察、焦点与邻居矩阵，以及纯图认知验收。
 - [08-search-reading-review](spec/08-search-reading-review.md) 汇总 ACProgram 实用反馈，记录已批准的 V03 搜索接续行为、A/B/C 样例和验收矩阵。
-- [固定数据](fixture/graph-create.json) / [SQL](fixture/schema.sql) / [项目源码](fixture/DemoGame/README.md)。
+- [固定数据](../../../tests/fixtures/unified-codegraph/graph-create.json) / [SQL](../../../tests/fixtures/unified-codegraph/schema.sql) / [项目源码](../../../tests/fixtures/unified-codegraph/DemoGame/README.md)。
 
 ## 任务与依赖
 

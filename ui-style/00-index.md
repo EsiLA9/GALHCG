@@ -4,7 +4,7 @@
 
 | 要查的内容 | 阅读入口 |
 | --- | --- |
-| 色彩、字体、控件、焦点、DOM 刷新约定 | [基础样式](foundations.md) |
+| 色彩、字体、控件、焦点、DOM 刷新约定 | [基础样式](foundations.md) · [DOM 刷新指引](patterns/dom-refresh.md) |
 | 两层顶栏、浏览实例、布局切换、栏缝、概念树、覆盖滑条、关系图 | [工作区](patterns/workspace.md) |
 | 概念详情、关联文件、Evidence、原文、卡片悬浮预览 | [检查器与文件预览](patterns/inspector.md) |
 | AI 搜索、文件变化、编辑与转移的计划和提交 | [工具弹窗](patterns/dialogs.md) |

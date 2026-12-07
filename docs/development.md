@@ -12,4 +12,4 @@ $env:PYTHONPATH = 'src'
 
 为浏览器验收设置 `CODEGRAPH_WORK_ROOT` 为 AronaClicker 工作树的绝对路径，可追加实际工作文件与「工作监视」入口检查。测试只在临时数据库中登记此工作树。
 
-历史实现和历史测试保存在 Git。统一版施工与验收记录见 [任务施工包](../GALHCG-Unified-CodeGraph-Tasks/00-index.md)。
+历史实现和历史测试保存在 Git。统一版施工与验收记录见 [历史施工包](history/unified-codegraph/00-index.md)。

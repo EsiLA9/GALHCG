@@ -13,7 +13,7 @@ from project_preview.codegraph.query import json_size
 from project_preview.codegraph.store import Store
 
 
-FIXTURE = Path(__file__).resolve().parents[1] / "GALHCG-Unified-CodeGraph-Tasks" / "fixture"
+FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "unified-codegraph"
 
 
 class CodeGraphInspectTests(unittest.TestCase):

@@ -1,5 +1,7 @@
 # GALHCG · Unified CodeGraph — 全新施工包
 
+> 这是统一版的历史施工包。现行入口见 [使用说明](../../unified-codegraph.md) 和 [工具参考](../../tool-reference.md)，固定测试资料见 [测试样本](../../../tests/fixtures/unified-codegraph/)。
+
 本包替代 V2，基于 GitHub `esila9/GALHCG` 的 `e2f3821ee8e4942fe15d42c6adc4cc5aa46a1af2`（2026-12-01）。[实际提交](https://github.com/EsiLA9/GALHCG/commit/e2f3821ee8e4942fe15d42c6adc4cc5aa46a1af2)。用户明确允许激进重整、不做旧库迁移；目标是人和 Coding Agent 能用同一份工程知识高效交流与理解软件。不得保留仅仅因为过去存在的平行知识、协议或身份管理机制。
 
 ## 给施工 Agent 的指令

@@ -11,7 +11,7 @@ from project_preview.codegraph.source_search import search_files
 from project_preview.codegraph.store import Store
 
 
-FIXTURE = Path(__file__).resolve().parents[1] / "GALHCG-Unified-CodeGraph-Tasks" / "fixture" / "DemoGame"
+FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "unified-codegraph" / "DemoGame"
 CONTROLLER = "src/ui/large-controller.ts"
 
 

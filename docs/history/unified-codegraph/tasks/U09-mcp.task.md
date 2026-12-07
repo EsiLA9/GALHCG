@@ -47,4 +47,4 @@ MCP 请求 (明确 project_id 或 workspace_path)
 
 2026-12-01 从 `7ce0db7` 开工。隔离启动入口为 `python -m project_preview.codegraph.cli --data-dir <独立目录>`。SDK 实际发现六工具。共享 `protocol.invoke()` 校验闭合请求并直接调用业务函数。真实错误带 MCP `isError` 和结构化错误。正式入口切换归 U11。
 
-SDK 真实验收经两条 stdio 连接验证建图、分页、符号读、权限拒绝、独立复核、健康查询、项目隔离、修订冲突与重启。固定场景 `tools/list` 压缩 JSON 为 12,109 个 UTF-8 字节。设定图数据后，search → inspect → read 三次典型响应的正文分别为 522、1324 和 3231 字节（从实际 SDK 文本取样，未计 JSON-RPC 包装）。入口和示例见 [新版使用说明](../../docs/unified-codegraph.md)。
+SDK 真实验收经两条 stdio 连接验证建图、分页、符号读、权限拒绝、独立复核、健康查询、项目隔离、修订冲突与重启。固定场景 `tools/list` 压缩 JSON 为 12,109 个 UTF-8 字节。设定图数据后，search → inspect → read 三次典型响应的正文分别为 522、1324 和 3231 字节（从实际 SDK 文本取样，未计 JSON-RPC 包装）。入口和示例见 [新版使用说明](../../../unified-codegraph.md)。

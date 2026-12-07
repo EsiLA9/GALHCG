@@ -13,7 +13,7 @@ from project_preview.codegraph.store import Store
 
 
 PROJECT = Path(__file__).resolve().parents[1]
-FIXTURE = PROJECT / "GALHCG-Unified-CodeGraph-Tasks" / "fixture"
+FIXTURE = PROJECT / "tests" / "fixtures" / "unified-codegraph"
 TOOLS = {"graph_project", "graph_search", "graph_inspect", "graph_read", "graph_edit", "graph_health", "work_monitor"}
 
 

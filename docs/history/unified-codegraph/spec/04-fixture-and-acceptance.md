@@ -2,7 +2,7 @@
 
 ## 1. 文件与数据
 
-[DemoGame](../fixture/DemoGame/README.md) 为包内真实 TS 文件样本，不是 AronaClicker 源码，不要求运行 TS 编译器。[graph-create.json](../fixture/graph-create.json) 为真实 U04/U09 输入（16 op，revision=0）。复制 DemoGame 到临时根并创建独立新库，登记 project_id=demo；再登记 demo2 验证隔离。使用实际 JSON 通过业务入口及 stdio 建图，不能直接 SQL seed 来代替事务验收。fixture 中 `commitCopy` 返回新副本值，`canPurchase` 只判断资格，`serializeGameSave` 只序列化文本。没有磁盘持久化、实际扣费、完整游戏 Registry 或运行重建。不可将目标能力写成现行事实。
+[DemoGame](../../../../tests/fixtures/unified-codegraph/DemoGame/README.md) 为包内真实 TS 文件样本，不是 AronaClicker 源码，不要求运行 TS 编译器。[graph-create.json](../../../../tests/fixtures/unified-codegraph/graph-create.json) 为真实 U04/U09 输入（16 op，revision=0）。复制 DemoGame 到临时根并创建独立新库，登记 project_id=demo；再登记 demo2 验证隔离。使用实际 JSON 通过业务入口及 stdio 建图，不能直接 SQL seed 来代替事务验收。fixture 中 `commitCopy` 返回新副本值，`canPurchase` 只判断资格，`serializeGameSave` 只序列化文本。没有磁盘持久化、实际扣费、完整游戏 Registry 或运行重建。不可将目标能力写成现行事实。
 
 文件内容在包内，不另复制。大文件 `src/ui/large-controller.ts` 的 openPaymentEditor 仅出现一次（3500行），updateView 两次，包含4500+字符单行。`ignored/secret.txt` 被 .gitignore 排除；干净 checkout 中可在临时样本根创建这个探针文件；`src/other/payment.ts` 与 ui 同 basename。测试动态构造空文件、UTF-8 BOM、非法编码、二进制、大文件、权限拒绝及链接逃逸（平台允许时），避免将这些内容误放进正式样本。
 

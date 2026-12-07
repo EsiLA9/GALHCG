@@ -4,13 +4,12 @@
 !/.gitattributes
 !/README.md
 !/AGENTS.md
-!/AGENTSREADME.md
-!/agentsForOther.md
-!/GALHCG Agent 接入片段.md
 !/pyproject.toml
 !/package.json
-!/dev.cjs
 !/启动前端.cmd
+!/scripts/
+/scripts/*
+!/scripts/dev.cjs
 
 # Work Monitor reads .gitignore. Keep local work files untracked via .git/info/exclude.
 !/ai/
@@ -53,10 +52,14 @@
 !/tests/
 /tests/*
 !/tests/test_*.py
+!/tests/fixtures/
+/tests/fixtures/*
+!/tests/fixtures/unified-codegraph/
 
 !/docs/
 /docs/*
 !/docs/agent-maintenance.md
+!/docs/agent-project-instructions.md
 !/docs/development.md
 !/docs/mcp-progressive-interface-design.md
 !/docs/mcp-progressive-interface.md
@@ -66,6 +69,18 @@
 !/docs/response-profile.md
 !/docs/tool-reference.md
 !/docs/unified-codegraph.md
+!/docs/history/
+/docs/history/*
+!/docs/history/unified-codegraph/
+/docs/history/unified-codegraph/*
+!/docs/history/unified-codegraph/README.md
+!/docs/history/unified-codegraph/00-index.md
+!/docs/history/unified-codegraph/spec/
+/docs/history/unified-codegraph/spec/*
+!/docs/history/unified-codegraph/spec/[0-9][0-9]-*.md
+!/docs/history/unified-codegraph/tasks/
+/docs/history/unified-codegraph/tasks/*
+!/docs/history/unified-codegraph/tasks/U[0-9][0-9]-*.task.md
 
 !/ui-style/
 /ui-style/*
@@ -77,22 +92,10 @@
 !/ui-style/patterns/workspace.md
 !/ui-style/patterns/inspector.md
 !/ui-style/patterns/dialogs.md
+!/ui-style/patterns/dom-refresh.md
 
 # Reusable test code only. Reports, traces and screenshots stay local.
 !/verification/
 /verification/*
 !/verification/codegraph-browser.cjs
 !/verification/codegraph-live.py
-
-# Unified CodeGraph reference contracts and fixed acceptance inputs.
-!/GALHCG-Unified-CodeGraph-Tasks/
-/GALHCG-Unified-CodeGraph-Tasks/*
-!/GALHCG-Unified-CodeGraph-Tasks/README.md
-!/GALHCG-Unified-CodeGraph-Tasks/00-index.md
-!/GALHCG-Unified-CodeGraph-Tasks/spec/
-/GALHCG-Unified-CodeGraph-Tasks/spec/*
-!/GALHCG-Unified-CodeGraph-Tasks/spec/[0-9][0-9]-*.md
-!/GALHCG-Unified-CodeGraph-Tasks/tasks/
-/GALHCG-Unified-CodeGraph-Tasks/tasks/*
-!/GALHCG-Unified-CodeGraph-Tasks/tasks/U[0-9][0-9]-*.task.md
-!/GALHCG-Unified-CodeGraph-Tasks/fixture/

@@ -2,6 +2,6 @@
   "name": "galhcg",
   "private": true,
   "scripts": {
-    "dev": "node dev.cjs"
+    "dev": "node scripts/dev.cjs"
   }
 }
