@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const {execFile} = require("node:child_process");
-const {readFile, unlink, writeFile} = require("node:fs/promises");
+const {readFile, rename, unlink, writeFile} = require("node:fs/promises");
 const path = require("node:path");
 const {promisify} = require("node:util");
 const {chromium} = require(process.env.CODEGRAPH_PLAYWRIGHT || "playwright-core");
@@ -10,7 +10,10 @@ async function verify(page) {
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(process.argv[2]);
   if (process.env.CODEGRAPH_BROWSER_DB) {
+    if (process.env.CODEGRAPH_WORK_ROOT) await verifyWorkMonitor(page);
+    await verifyWorkNavigation(page);
     await verifyWorkbench(page);
+    await verifyFileDirectory(page);
     await page.reload();
     await verifyBrowseInstances(page);
     await page.reload();
@@ -112,6 +115,233 @@ async function verify(page) {
     if (process.env.CODEGRAPH_BROWSER_ROOT) await verifyHealth(page);
   }
   assert.deepEqual(errors, []);
+}
+
+async function verifyWorkMonitor(page) {
+  const projects = page.locator("#project-select");
+  const work = page.getByRole("button", {name: "工作目录", exact: true});
+  await projects.selectOption("aronaclicker");
+  await work.click();
+  const navigation = page.locator("#work-tree");
+  const reader = page.locator("#work-center");
+  const relations = page.locator("#work-relations");
+  await navigation.getByRole("button", {name: "公开 Focus", exact: true}).click();
+  await reader.getByText("未选择", {exact: true}).waitFor();
+  await navigation.getByRole("button", {name: "查看任务组 作者数据包工程化与内容组织"}).click();
+  await relations.getByText("暂无正式成员。").waitFor();
+  await reader.getByRole("button", {name: "游戏内数据包管理与验收", exact: true}).click();
+  await reader.getByRole("heading", {name: "游戏内数据包管理与验收", exact: true}).first().waitFor();
+  await reader.getByRole("button", {name: "Task 0482", exact: true}).click();
+  await reader.getByText(/暂缓 · task-0482/).waitFor();
+  const expand = navigation.getByRole("button", {name: "展开或收起 游戏内数据包管理与验收"});
+  assert.equal(await expand.getAttribute("aria-expanded"), "false");
+  await expand.click();
+  await navigation.getByRole("button", {name: /task-0484/}).click();
+  await reader.getByText(/待验收 · task-0484 · ai\/plan\/other-work\//).waitFor();
+  await reader.getByRole("heading", {name: /IAS 点开查看/}).first().waitFor();
+  await relations.getByRole("button", {name: /task-0484/}).waitFor();
+  if (process.env.CODEGRAPH_WORK_SCREENSHOT) await page.screenshot({path: process.env.CODEGRAPH_WORK_SCREENSHOT});
+  await navigation.getByRole("button", {name: /task-0482/}).click();
+  await reader.getByText(/暂缓 · task-0482/).waitFor();
+  const refreshed = page.waitForResponse(response => response.url().endsWith("/api/work-monitor")
+    && !response.request().postDataJSON()?.view);
+  await page.getByRole("button", {name: "重读项目", exact: true}).click();
+  await refreshed;
+  await reader.getByText(/暂缓 · task-0482/).waitFor();
+  await navigation.getByRole("button", {name: "读取诊断（0）"}).click();
+  await reader.getByText("未发现读取问题。").waitFor();
+  await page.getByRole("tab", {name: "AronaClicker", exact: true}).click();
+  await page.locator("#graph-stage").waitFor();
+  assert.equal(await page.locator("#nav-work").getAttribute("aria-pressed"), "true");
+  assert.equal(await expand.getAttribute("aria-expanded"), "true");
+  await projects.selectOption("other");
+  await work.click();
+  await navigation.getByText("工作流未配置。").waitFor();
+  await projects.selectOption("aronaclicker");
+  await work.click();
+  await page.getByRole("tab", {name: "AronaClicker · 读取诊断", exact: true}).click();
+  await reader.getByText("未发现读取问题。").waitFor();
+  await page.reload();
+  console.log("Verified the Work Monitor in Edge with the actual Initiative, Task, Focus, and project switches.");
+}
+
+async function verifyDirectoryRows(page) {
+  const left = page.locator("#concept-navigator");
+  const grip = page.locator("#navigator-grip");
+  const long = /^long-directory-name/;
+  const work = page.locator("#work-tree");
+  const groupGear = work.getByRole("button", {name: /^查看任务组 long-/});
+  const fileGear = page.locator("#file-tree").getByRole("button", {name: /^查看文件夹 long-/});
+
+  async function check(button) {
+    await button.waitFor();
+    const geometry = await button.evaluate(control => {
+      const row = control.parentElement;
+      const name = control.querySelector(".tree-name");
+      const gear = row.querySelector(".file-folder-action");
+      const bounds = gear?.getBoundingClientRect();
+      const hit = bounds && document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      return {height: row.offsetHeight, clipped: name.scrollWidth > name.clientWidth,
+        ellipsis: getComputedStyle(name).textOverflow, noWrap: getComputedStyle(name).whiteSpace,
+        fullName: name.title === name.textContent, arrowSlot: row.firstElementChild.offsetWidth,
+        gearClickable: !gear || gear.contains(hit)};
+    });
+    assert.deepEqual(geometry, {height: 28, clipped: true, ellipsis: "ellipsis", noWrap: "nowrap",
+      fullName: true, arrowSlot: 16, gearClickable: true});
+  }
+
+  for (const width of [336, 150]) {
+    if (width === 150) {
+      const box = await grip.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x - 183, box.y + box.height / 2, {steps: 5});
+      await page.mouse.up();
+    }
+    assert.equal(await left.evaluate(node => node.offsetWidth), width);
+    await page.locator("#nav-directory").click();
+    await check(page.locator("#concept-tree").getByRole("button", {name: long}));
+    await page.locator("#nav-files").click();
+    await check(page.locator("#file-tree").getByRole("button", {name: long}));
+    if (width === 150) {
+      await fileGear.focus();
+      await fileGear.press("Enter");
+      await page.locator("#instance-content").getByRole("heading", {name: "文件夹反查"}).waitFor();
+      assert.equal(await page.locator("#file-tree").getByRole("button", {name: /^展开或收起 long-/}).getAttribute("aria-expanded"), "false");
+      await page.getByRole("tab", {name: "Work Sample", exact: true}).click();
+    }
+    await page.locator("#nav-work").click();
+    await check(work.getByRole("button", {name: long}));
+    await check(work.getByRole("button", {name: /^task-0002/}));
+    assert.equal(await work.locator(".tree-state").first().isVisible(), width === 336);
+    if (width === 150) {
+      await groupGear.click();
+      await page.locator("#work-relations").getByText("暂无正式成员。").waitFor();
+      assert.ok(await work.getByRole("button", {name: long}).evaluate(node => node.parentElement.classList.contains("selected")));
+    }
+  }
+  await grip.press("Home");
+  console.log("Verified shared directory rows at 336px and 150px, including ellipsis, selection and keyboard gear activation.");
+}
+
+async function verifyWorkNavigation(page) {
+  const project = page.locator("#project-select");
+  const tree = page.locator("#work-tree");
+  const reader = page.locator("#work-center");
+  const relations = page.locator("#work-relations");
+  const alpha = tree.getByRole("button", {name: "展开或收起 alpha"});
+  const beta = tree.getByRole("button", {name: "展开或收起 beta"});
+  const tasks = tree.getByRole("button", {name: /task-0010/});
+  const tab = page.getByRole("tab", {name: "Work Sample · task-0010", exact: true});
+  const fixture = process.env.CODEGRAPH_WORK_SAMPLE;
+  await project.selectOption("work-sample");
+  await verifyDirectoryRows(page);
+  await page.getByRole("button", {name: "工作目录", exact: true}).click();
+  await alpha.waitFor();
+  assert.deepEqual(await tree.locator(":scope > div > ul > li [data-work-position]").evaluateAll(
+    rows => rows.map(row => row.dataset.workPosition)),
+  ["overview::", "task::task-0002", "initiative::alpha", "initiative::beta", "task::task-0100", "initiative::empty", "diagnostics::"]);
+  assert.equal(await tasks.count(), 0);
+  await alpha.click();
+  await tasks.first().click();
+  await relations.getByRole("button", {name: "alpha", exact: true}).waitFor();
+  await relations.getByRole("button", {name: "beta", exact: true}).waitFor();
+  const ownerToggle = relations.getByRole("button", {name: "展开或收起 alpha", exact: true});
+  await relations.locator(".tree-row.selected").first().waitFor();
+  assert.equal(await ownerToggle.getAttribute("aria-expanded"), "true");
+  await ownerToggle.click();
+  assert.equal(await ownerToggle.getAttribute("aria-expanded"), "false");
+  await ownerToggle.click();
+  assert.equal(await ownerToggle.getAttribute("aria-expanded"), "true");
+  await reader.getByRole("table").getByRole("cell", {name: "测试值"}).waitFor();
+  await reader.locator("blockquote").getByText("一段引用").waitFor();
+  assert.equal(await reader.locator(".work-checklist input").isChecked(), true);
+  await reader.locator("ul ol em").getByText("嵌套项").waitFor();
+  assert.equal(await reader.locator("script").count(), 0);
+  await reader.locator(".work-markdown").getByText(/markup must be plain text/).waitFor();
+  const capsule = reader.getByRole("button", {name: "可读取笔记", exact: true});
+  await capsule.waitFor();
+  assert.equal(await capsule.getAttribute("title"), "ai/guide/reading-note.md");
+  assert.equal(await reader.getByRole("button", {name: "不可读取笔记", exact: true}).count(), 0);
+  assert.equal(await reader.locator("header").getByText(/ai\/plan\//).count(), 0);
+  const oldViewport = page.viewportSize();
+  await page.setViewportSize({width: 2200, height: oldViewport.height});
+  const geometry = () => reader.locator(".work-reading-flow").evaluate(node => {
+    const flow = node.getBoundingClientRect();
+    const scroll = node.parentElement.getBoundingClientRect();
+    return {gap: flow.left - scroll.left, width: flow.width};
+  });
+  const centered = await geometry();
+  assert.ok(centered.gap > 50);
+  await reader.getByRole("button", {name: "填满中栏", exact: true}).click();
+  const full = await geometry();
+  assert.ok(full.width > centered.width && full.gap < centered.gap);
+  await reader.getByRole("button", {name: "限制宽度", exact: true}).click();
+  await page.setViewportSize(oldViewport);
+  await capsule.click();
+  await page.locator("#source-inspector").getByText("已定位参考笔记").waitFor();
+  await tab.click();
+  await reader.getByRole("table").waitFor();
+  const firstTabId = await tab.getAttribute("id");
+  await beta.click();
+  await tasks.nth(1).click();
+  assert.equal(await tab.count(), 1);
+  assert.equal(await tasks.nth(1).getAttribute("aria-current"), "true");
+  await page.locator("#nav-directory").click();
+  await reader.getByRole("button", {name: "在工作目录定位"}).click();
+  await tasks.nth(1).waitFor();
+  assert.equal(await alpha.getAttribute("aria-expanded"), "true");
+  assert.equal(await beta.getAttribute("aria-expanded"), "true");
+  await tree.getByRole("button", {name: "公开 Focus", exact: true}).click();
+  await reader.getByText("未选择", {exact: true}).waitFor();
+
+  const oldPath = path.join(fixture, "ai/plan/task-0010-work.md");
+  const newPath = path.join(fixture, "ai/plan/task-0010-moved.md");
+  await rename(oldPath, newPath);
+  await writeFile(newPath, "# 更新后的正文\n状态：已完成\n");
+  await writeFile(path.join(fixture, "ai/initiatives/focus.json"), '{"initiative":"beta","task":"task-0010"}');
+  await page.getByRole("button", {name: "重读项目", exact: true}).click();
+  await relations.getByRole("button", {name: "beta", exact: true}).waitFor();
+  await tab.click();
+  await reader.getByText(/已完成 · task-0010 · ai\/plan\/task-0010-moved.md/).waitFor();
+  assert.equal(await tab.getAttribute("id"), firstTabId);
+  await reader.getByRole("button", {name: "在工作目录定位"}).click();
+  await tree.locator('[data-work-position="task:beta:task-0010"][aria-current="true"]').waitFor();
+  assert.equal(await tasks.nth(1).getAttribute("aria-current"), "true");
+
+  let release;
+  const paused = new Promise(resolve => { release = resolve; });
+  const delay = async route => {
+    const request = route.request().postDataJSON();
+    if (request.project_id !== "work-sample" || request.view !== "task") return route.continue();
+    const response = await route.fetch();
+    await paused;
+    await route.fulfill({response}).catch(() => {});
+  };
+  await page.route("**/api/work-monitor", delay);
+  const sent = page.waitForRequest(request => request.url().endsWith("/api/work-monitor") &&
+    request.postDataJSON()?.id === "task-0010");
+  await page.getByRole("button", {name: "重读项目", exact: true}).click();
+  await sent;
+  await project.selectOption("other");
+  await tree.getByText("工作流未配置。").waitFor();
+  release();
+  await page.unroute("**/api/work-monitor", delay);
+  assert.equal(await reader.isVisible(), false);
+  await project.selectOption("work-sample");
+  await tab.click();
+  await reader.getByText(/已完成 · task-0010/).waitFor();
+  await unlink(newPath);
+  await page.getByRole("button", {name: "重读项目", exact: true}).click();
+  await reader.getByText(/工作项已缺失/).waitFor();
+  assert.equal(await tab.getAttribute("id"), firstTabId);
+  await writeFile(newPath, "# 恢复\n状态：已完成\n");
+  await writeFile(oldPath, "# 重复编号\n状态：待处理\n");
+  await page.getByRole("button", {name: "重读项目", exact: true}).click();
+  await reader.getByText(/Task 编号重复/).waitFor();
+  assert.equal(await tab.getAttribute("id"), firstTabId);
+  await page.reload();
+  console.log("Verified mixed work directory, multi-group tab reuse, explicit locating, live refresh and stale-response isolation.");
 }
 
 async function verifyWorkbench(page) {
@@ -284,6 +514,89 @@ async function verifyWorkbench(page) {
   console.log("Verified the Advanced Workbench chrome, layouts, directory and overlay thumb.");
 }
 
+async function verifyFileDirectory(page) {
+  const project = page.locator("#project-select");
+  const tools = page.locator(".workbench-rail");
+  const tree = page.locator("#file-tree");
+  const toast = page.locator("#workspace-toast");
+  const tabs = page.getByRole("tablist", {name: "浏览实例"});
+  await project.selectOption("demo");
+  await tools.getByRole("button", {name: "浏览项目文件"}).click();
+  await tree.getByRole("button", {name: "src", exact: true}).waitFor();
+  assert.equal(await page.locator("#concept-search-form").isVisible(), false);
+  const count = await tabs.getByRole("tab").count();
+  const sourceFolder = tree.getByRole("button", {name: "展开或收起 src", exact: true});
+  await tree.getByRole("button", {name: "查看文件夹 src", exact: true}).click();
+  const reverse = page.locator("#instance-content");
+  await reverse.getByRole("heading", {name: "文件夹反查"}).waitFor();
+  await reverse.getByText(/文件覆盖/).waitFor();
+  assert.equal(await reverse.getByRole("button", {name: "关键", exact: true}).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#node-inspector").isVisible(), false);
+  const coverage = await reverse.getByText(/文件覆盖/).innerText();
+  const folderTab = tabs.getByRole("tab", {name: /DemoGame · src/});
+  await reverse.getByRole("button", {name: "全开", exact: true}).click();
+  await reverse.getByRole("checkbox", {name: "使用方", exact: true}).uncheck();
+  await page.waitForFunction(() => !document.querySelector(".reverse-status[role=status]").textContent.includes("正在"));
+  assert.equal(await reverse.getByText(/文件覆盖/).innerText(), coverage);
+  assert.equal(await sourceFolder.getAttribute("aria-expanded"), "false");
+
+  await tree.getByRole("button", {name: "src", exact: true}).click();
+  const contracts = tree.getByRole("button", {name: "展开或收起 contracts", exact: true});
+  await page.route("**/api/directory", route =>
+    route.request().postDataJSON().path === "src/contracts"
+      ? route.fulfill({json: {ok: false, error: "path_unreadable", message: "目录读取测试失败。"}})
+      : route.continue());
+  await contracts.click();
+  await page.getByText("目录读取测试失败。", {exact: true}).waitFor();
+  assert.equal(await toast.getAttribute("data-tone"), "error");
+  await page.unroute("**/api/directory");
+  await tree.getByRole("button", {name: "重试读取目录"}).click();
+  const world = tree.getByRole("button", {name: "world.ts", exact: true});
+  await world.click();
+  assert.equal(await world.getAttribute("title"), "src/contracts/world.ts");
+  await reverse.getByRole("heading", {name: "文件反查", exact: true}).waitFor();
+  await reverse.getByText("已显示 2/2 条映射", {exact: true}).waitFor();
+  assert.equal(await reverse.locator('.reverse-card[data-kind="文件"]').count(), 1);
+  assert.equal(await reverse.locator(".mapping-edge").count(), 2);
+  assert.equal(await tabs.getByRole("tab").count(), count + 2);
+  assert.equal(await reverse.getByRole("button", {name: "全开", exact: true}).getAttribute("aria-pressed"), "true");
+  await reverse.getByRole("button", {name: "定位文件", exact: true}).click();
+  assert.equal(await page.locator("#source-inspector").isVisible(), false);
+  if (process.env.CODEGRAPH_FILE_SCREENSHOT) await page.screenshot({path: process.env.CODEGRAPH_FILE_SCREENSHOT});
+  await folderTab.click();
+  await reverse.getByRole("heading", {name: "文件夹反查", exact: true}).waitFor();
+  await reverse.getByText(/文件覆盖/).waitFor();
+  assert.equal(await reverse.getByRole("checkbox", {name: "使用方", exact: true}).isChecked(), false);
+  await sourceFolder.click();
+  assert.equal(await world.isVisible(), false);
+  await sourceFolder.click();
+  await world.waitFor();
+  await tools.getByRole("button", {name: "查看概念目录"}).click();
+  await page.locator("#concept-tree").getByRole("button", {name: "Authoring", exact: true}).waitFor();
+  assert.equal(await reverse.isVisible(), false);
+  await tools.getByRole("button", {name: "浏览项目文件"}).click();
+  await world.waitFor();
+
+  const [first, second, outside] = await page.evaluate(async () => {
+    const headers = {"Content-Type": "application/json",
+      "X-Local-UI-Token": document.querySelector('meta[name="local-ui-token"]').content};
+    const list = args => fetch("/api/directory", {method: "POST", headers,
+      body: JSON.stringify({project_id: "demo", ...args})}).then(response => response.json());
+    const first = await list({limit: 1});
+    return [first, await list({limit: 1, offset: first.next_offset}), await list({path: "../"})];
+  });
+  assert.ok(first.ok && first.entries.length === 1 && first.next_offset === 1);
+  assert.ok(second.ok && second.entries.length === 1 && second.entries[0].path !== first.entries[0].path);
+  assert.equal(outside.error, "path_outside");
+  await page.getByRole("button", {name: "查看项目根文件", exact: true}).click();
+  await reverse.getByRole("heading", {name: "文件夹反查", exact: true}).waitFor();
+  await reverse.getByText(/文件覆盖/).waitFor();
+  await project.selectOption("other");
+  await tree.getByText("此目录为空。").waitFor();
+  assert.equal(await world.count(), 0);
+  console.log("Verified local file explorer, folder actions, retry and toast, path boundaries, and pagination.");
+}
+
 async function verifyBrowseInstances(page) {
   const tabs = page.getByRole("tablist", {name: "浏览实例", exact: true});
   const active = () => tabs.getByRole("tab", {selected: true});
@@ -294,6 +607,8 @@ async function verifyBrowseInstances(page) {
   const waitForRead = () => page.waitForFunction(() => document.querySelector("#workspace").getAttribute("aria-busy") === "false");
   const click = (host, name) => host.getByRole("button", {name, exact: true}).click();
   await project.selectOption("demo");
+  const startup = tabs.getByRole("tab", {name: "AronaClicker", exact: true});
+  if (await startup.count()) await startup.press("Delete");
   await click(tree, "展开或收起 Authoring");
   await click(tree, "展开或收起 Working Copy");
   await click(tree, "Definition Editing");

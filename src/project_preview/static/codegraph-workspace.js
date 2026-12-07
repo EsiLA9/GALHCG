@@ -1,7 +1,10 @@
-import {button, element, graphView, restoreFocus} from "./graph-view.js";
+import {button, element, folderAction, graphView, restoreFocus} from "./graph-view.js";
 import {sourceView} from "./source-view.js";
 import {graphEditor} from "./graph-editor.js";
 import {graphHealthPanel} from "./graph-health.js";
+import {fileReverse} from "./file-reverse.js";
+import {readWork, workDirectory} from "./work-monitor.js";
+import {fileDirectory} from "./file-directory.js";
 import {browseInstances, readingCache} from "./browse-instances.js";
 
 const get = selector => document.querySelector(selector);
@@ -31,9 +34,26 @@ const projects = new Map();
 const cache = readingCache();
 const workspace = get("#workspace");
 const instanceContent = get("#instance-content");
+const workButton = get("#project-work");
 const tree = get("#concept-tree");
 const navDirectory = get("#nav-directory");
 const navSearch = get("#nav-search");
+const navFiles = get("#nav-files");
+const navWork = get("#nav-work");
+const workTree = get("#work-tree");
+const filesTree = get("#file-tree");
+const navigatorTitle = get("#navigator-title");
+const rootFileAction = folderAction("查看项目根文件", () => openFileReverse({path: "", type: "directory"}));
+rootFileAction.hidden = true;
+navigatorTitle.after(rootFileAction);
+const searchForm = get("#concept-search-form");
+const toast = get("#workspace-toast");
+let toastTimeout;
+let reverseReading;
+let workReading;
+let navigatorMode = "directory";
+let graphJump;
+let focusSearchOnMount = false;
 const layoutSelect = get("#layout-select");
 const newButton = get("#instance-new");
 const inspectorScroll = get("#inspector-scroll");
@@ -48,6 +68,27 @@ function setLayout(view) {
 function report(error) {
   message.textContent = error ? error.message : "";
 }
+
+function showToast(text, tone = "info") {
+  clearTimeout(toastTimeout);
+  toast.dataset.tone = tone;
+  toast.textContent = text;
+  toastTimeout = setTimeout(() => { toast.textContent = ""; }, 4200);
+}
+
+const files = fileDirectory({
+  roots: get("#file-roots"), toast: showToast,
+  async call(route, args) {
+    const data = await request(route, {...args, project_id: state.project});
+    if (!data.ok) throw new Error(data.message);
+    return data;
+  },
+  open: openFileReverse,
+});
+const work = workDirectory({
+  host: workTree, open: openWork,
+  request: (project_id, args, signal) => request("work-monitor", {...args, project_id}, signal),
+});
 
 async function request(route, body, signal) {
   const response = await fetch("/api/" + route, {
@@ -148,19 +189,34 @@ async function roots(offset = 0, control = null) {
   }
 }
 
-function clearSearch() {
+function showNavigator(mode) {
+  navigatorMode = mode;
+  const wasHidden = tree.hidden;
+  const workWasHidden = workTree.hidden;
+  if (!wasHidden && mode !== "directory") directoryTop = tree.scrollTop;
+  tree.hidden = mode !== "directory";
+  if (wasHidden && !tree.hidden) tree.scrollTop = directoryTop;
+  searchResults.hidden = mode !== "search";
+  filesTree.hidden = rootFileAction.hidden = mode !== "files";
+  workTree.hidden = mode !== "work";
+  searchForm.hidden = mode === "files" || mode === "work";
+  navDirectory.setAttribute("aria-pressed", String(mode === "directory"));
+  navSearch.setAttribute("aria-pressed", String(mode === "search"));
+  navFiles.setAttribute("aria-pressed", String(mode === "files"));
+  navWork.setAttribute("aria-pressed", String(mode === "work"));
+  navigatorTitle.textContent = mode === "files" ? "项目文件" : mode === "work" ? "工作目录" : "概念目录";
+  syncDirectoryThumb();
+  if (mode === "files" && state.project) void files.show();
+  if (mode === "work" && workWasHidden) void work.show();
+}
+
+function clearSearch(showDirectory = true) {
   searchSequence++;
   nextSearch = null;
   lastSearch = null;
   searchItems.replaceChildren();
   searchStatus.textContent = "";
-  searchResults.hidden = true;
-  const wasHidden = tree.hidden;
-  tree.hidden = false;
-  if (wasHidden) tree.scrollTop = directoryTop;
-  navDirectory.setAttribute("aria-pressed", "true");
-  navSearch.setAttribute("aria-pressed", "false");
-  syncDirectoryThumb();
+  if (showDirectory) showNavigator("directory");
   clearSearchButton.hidden = true;
   searchMore.hidden = true;
 }
@@ -213,7 +269,7 @@ async function restoreReading(instance, {live}) {
   if (!live()) return;
   await graph.restoreCanvas(saved.graph, live);
   if (!live()) return;
-  tree.scrollTop = saved.treeTop;
+  tree.scrollTop = directoryTop = saved.treeTop;
   searchBox.value = saved.search.input || "";
   searchMatch.value = saved.search.match || "all";
   if (saved.search.args) {
@@ -240,55 +296,145 @@ const providers = {
   }},
   search: {...graphProvider, icon: "M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-2 5 6 6", title: item =>
     (projects.get(item.ref.project) || item.ref.project) + " · 搜索「" + item.ref.query + "」"},
+  fileReverse: {
+    surface: "file-reverse",
+    icon: "M5 3h9l5 5v13H5zM14 3v6h5",
+    title: ({ref}) => (projects.get(ref.project) || ref.project) + " · " + (ref.path.split("/").at(-1) || "项目根"),
+    capture: () => reverseReading?.capture(),
+    restore(instance, {live, content}) {
+      reverseReading = fileReverse({host: content, call, ref: instance.ref, saved: instance.reading, live});
+      return reverseReading.start();
+    },
+  },
+  work: {
+    surface: "work",
+    icon: "M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-12 5 2 2 5-5",
+    title: ({ref}) => (projects.get(ref.project) || ref.project) + " · " +
+      (ref.id || (ref.view === "overview" ? "公开 Focus" : "读取诊断")),
+    capture: () => workReading?.(),
+    async restore(instance, {live}) {
+      const capture = await readWork({
+        center: get("#work-center"), relations: get("#work-relations"), ref: instance.ref,
+        saved: instance.reading, call, live, open: openWork,
+        openSource(path, symbol) {
+          graphJump = {project: instance.ref.project, path, symbol};
+          changeProject(instance.ref.project);
+        },
+        locate: () => {
+          revealPane("left");
+          showNavigator("work");
+          void work.locate(instance.ref);
+        },
+        reconcile(owners) {
+          const previous = instance.ref.group;
+          if (!owners.includes(previous)) instance.ref.group = owners[0] ?? null;
+          if (previous !== instance.ref.group) work.reconcile(instance.ref, previous);
+        },
+      });
+      if (live()) workReading = capture;
+    },
+  },
 };
 
 async function mountReading(instance, provider) {
+  const mode = navigatorMode;
+  const previousWork = workspace.dataset.surface === "work";
+  const workSurface = provider?.surface === "work";
+  const previousSearch = previousWork && mode === "search" ? lastSearch : null;
+  const targetProject = instance?.ref.project || "";
+  const sameProject = targetProject === state.project;
+  if (!sameProject) {
+    files.reset();
+    filesTree.scrollTop = 0;
+  }
+  reverseReading = null;
+  workReading = null;
   pendingReads.abort();
   pendingReads = new AbortController();
   const epoch = ++state.epoch;
   const live = () => state.epoch === epoch;
-  state.project = instance?.ref.project || "";
+  state.project = targetProject;
+  work.projectChanged(targetProject);
+  workButton.disabled = !targetProject;
   state.selection++;
-  state.selected = null;
-  state.center = null;
-  state.revision = null;
   projectSelect.value = state.project;
   focusButton.disabled = sourceButton.disabled = createButton.disabled = healthButton.disabled = true;
   file.reset();
   health.reset(false);
-  inspector.replaceChildren();
-  inspectorPages = {};
-  inspector.hidden = true;
-  inspectorScroll.scrollTop = 0;
-  get("#inspector-empty").hidden = false;
-  get("#project-meta").textContent = "";
-  searchBox.value = "";
-  searchMatch.value = "all";
-  directoryTop = 0;
-  clearSearch();
-  graph.reset();
-  tree.scrollTop = 0;
-  searchResults.scrollTop = 0;
+  if (!workSurface || !sameProject) {
+    state.selected = null;
+    state.center = null;
+    state.revision = null;
+    inspector.replaceChildren();
+    inspectorPages = {};
+    inspector.hidden = true;
+    inspectorScroll.scrollTop = 0;
+    get("#inspector-empty").hidden = false;
+    get("#project-meta").textContent = "";
+    searchBox.value = "";
+    searchMatch.value = "all";
+    directoryTop = 0;
+    clearSearch(mode !== "work" && mode !== "files");
+    graph.reset();
+    tree.scrollTop = 0;
+    searchResults.scrollTop = 0;
+  }
+  clearTimeout(toastTimeout);
+  toast.textContent = "";
   report(null);
-  workspace.dataset.surface = provider?.surface === "custom" ? "custom" : "graph";
+  workspace.dataset.surface = provider?.surface || "graph";
   instanceContent.replaceChildren();
-  instanceContent.hidden = workspace.dataset.surface !== "custom";
+  instanceContent.hidden = workspace.dataset.surface !== "file-reverse";
+  get("#map-panel").hidden = workSurface;
+  get("#work-center").hidden = get("#work-relations").hidden = !workSurface;
+  get("#project-meta").hidden = workSurface;
+  if (!workSurface) {
+    get("#work-center").replaceChildren();
+    get("#work-relations").replaceChildren();
+  }
   workspace.hidden = !instance;
   get("#workspace-empty").hidden = Boolean(instance);
-  workspace.inert = rehydrating = Boolean(instance);
+  workspace.inert = rehydrating = Boolean(instance) && !workSurface;
   workspace.setAttribute("aria-busy", String(rehydrating));
   if (!instance) return;
+  if (mode === "work" && !sameProject && provider.surface !== "file-reverse") void work.show();
+  if (workSurface) {
+    // A work tab changes the center and inspector only. The current rail owns navigation.
+    if (!sameProject) showNavigator(mode === "search" ? "directory" : mode);
+    if (mode === "directory" && !get("#tree-roots").childElementCount) void roots();
+  }
+  const focusSearch = focusSearchOnMount;
+  focusSearchOnMount = false;
+  if (provider.surface === "file-reverse") showNavigator("files");
   try {
     await provider.restore(instance, {live, signal: pendingReads.signal, content: instanceContent});
+    if (live() && !workSurface) {
+      if (provider.surface === "file-reverse") showNavigator("files");
+      else if (mode === "work") showNavigator("work");
+      else if (mode === "files") showNavigator("files");
+      else if (previousWork && mode === "directory") showNavigator("directory");
+      else if (sameProject && previousSearch) {
+        searchBox.value = previousSearch.query;
+        searchMatch.value = previousSearch.match;
+        await search(0, previousSearch);
+      }
+      if (workspace.dataset.surface === "graph" && graphJump?.project === targetProject) {
+        const {name, path, symbol} = graphJump;
+        graphJump = null;
+        if (path) openFile(path, symbol);
+        else await select(name);
+      }
+    }
   } catch (error) {
     if (live()) report(error);
   } finally {
     if (live()) {
       workspace.inert = rehydrating = false;
       workspace.setAttribute("aria-busy", "false");
-      focusButton.disabled = !state.selected;
+      focusButton.disabled = workSurface || !state.selected;
       sourceButton.disabled = createButton.disabled = healthButton.disabled =
-        !state.project || workspace.dataset.surface === "custom";
+        !state.project || workspace.dataset.surface !== "graph";
+      if (focusSearch) restoreFocus(searchBox);
     }
   }
 }
@@ -298,6 +444,27 @@ const instances = browseInstances({
   beforeLeave: () => !health.isBusy() && editor.canLeave(false),
   mount: mountReading, onError: report,
 });
+
+function openWork(view, id, group) {
+  const existing = instances.recent("work", state.project, item => item.ref.view === view && item.ref.id === id);
+  if (existing) {
+    if (group) existing.ref.group = group;
+    instances.activate(existing, true);
+  } else {
+    instances.open("work", {project: state.project, view, id, group});
+  }
+}
+
+function openFileReverse(entry) {
+  if (!state.project) {
+    showToast("请先选择项目。", "error");
+    return;
+  }
+  const ref = {project: state.project, path: entry.path, kind: entry.type};
+  const existing = instances.recent("fileReverse", ref.project, item => item.ref.path === ref.path && item.ref.kind === ref.kind);
+  if (existing) instances.activate(existing, true);
+  else instances.open("fileReverse", ref);
+}
 
 function changeProject(project) {
   if (!project || !projects.has(project)) {
@@ -317,7 +484,7 @@ function openSearchInstance() {
   }
   const ref = {project: state.project, query, match: searchMatch.value};
   const current = instances.capture();
-  const saved = current ? {...current} : null;
+  const saved = current?.search ? {...current} : null;
   if (saved) {
     const same = saved.search.args?.query === query && saved.search.args.match === ref.match;
     saved.search = {input: query, match: ref.match, args: ref, top: same ? saved.search.top : 0,
@@ -336,7 +503,8 @@ function updateTab() {
 
 newButton.addEventListener("click", () => {
   const active = instances.current();
-  if (active) instances.open(active.kind, active.ref, instances.capture());
+  if (active?.kind === "work") instances.open("project", {project: active.ref.project});
+  else if (active) instances.open(active.kind, active.ref, instances.capture());
   else {
     const [project] = projects.keys();
     if (project) instances.open("project", {project});
@@ -368,13 +536,8 @@ async function search(offset = 0, criteria = lastSearch && offset ? lastSearch :
   const args = {...lastSearch, offset};
   if (offset) args.revision = nextSearch?.revision;
   if (!offset) searchItems.replaceChildren();
-  searchResults.hidden = false;
+  if (!rehydrating || (navigatorMode !== "work" && navigatorMode !== "files")) showNavigator("search");
   clearSearchButton.hidden = false;
-  if (!tree.hidden) directoryTop = tree.scrollTop;
-  tree.hidden = true;
-  navDirectory.setAttribute("aria-pressed", "false");
-  navSearch.setAttribute("aria-pressed", "true");
-  syncDirectoryThumb();
   searchMore.hidden = true;
   searchStatus.textContent = "查询中…";
   try {
@@ -518,6 +681,11 @@ function renderInspector(card) {
 }
 
 async function select(name) {
+  if (workspace.dataset.surface === "work") {
+    graphJump = {project: state.project, name};
+    changeProject(state.project);
+    return;
+  }
   if (health.isBusy() || (name !== state.selected?.name && !editor.canLeave(false))) return;
   const serial = ++state.selection;
   try {
@@ -612,7 +780,16 @@ returnButton.addEventListener("click", () => {
   get("#graph-stage").focus({preventScroll: true});
 });
 sourceButton.addEventListener("click", () => openFile());
-get("#project-reload").addEventListener("click", () => instances.reload());
+get("#project-reload").addEventListener("click", () => {
+  if (navigatorMode === "work" || instances.current()?.kind === "work") void work.refresh();
+  instances.reload();
+});
+function showWorkDirectory() {
+  revealPane("left");
+  showNavigator("work");
+}
+workButton.addEventListener("click", showWorkDirectory);
+navWork.addEventListener("click", showWorkDirectory);
 projectSelect.addEventListener("change", () => changeProject(projectSelect.value));
 get("#concept-search-form").addEventListener("submit", event => { event.preventDefault(); void search(); });
 get("#search-new").addEventListener("click", openSearchInstance);
@@ -788,7 +965,7 @@ new MutationObserver(measurePanes).observe(get("#source-inspector"), {attributes
 
 const scrollHost = get(".directory-scroll");
 const thumb = get(".directory-thumb");
-const currentViewport = () => tree.hidden ? searchResults : tree;
+const currentViewport = () => !workTree.hidden ? workTree : !filesTree.hidden ? filesTree : tree.hidden ? searchResults : tree;
 function syncDirectoryThumb() {
   const viewport = currentViewport();
   const height = viewport.clientHeight;
@@ -801,8 +978,9 @@ function syncDirectoryThumb() {
   thumb.style.transform = "translateY(" + top + "px)";
 }
 const directoryObserver = new ResizeObserver(syncDirectoryThumb);
-for (const target of [scrollHost, get("#tree-roots"), searchItems, searchStatus, searchMore]) directoryObserver.observe(target);
-for (const viewport of [tree, searchResults]) viewport.addEventListener("scroll", syncDirectoryThumb, {passive: true});
+for (const target of [scrollHost, get("#tree-roots"), get("#file-roots"), workTree, searchItems, searchStatus, searchMore]) directoryObserver.observe(target);
+for (const viewport of [tree, searchResults, filesTree, workTree]) viewport.addEventListener("scroll", syncDirectoryThumb, {passive: true});
+new MutationObserver(syncDirectoryThumb).observe(workTree, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"]});
 bindDrag(thumb, event => {
   const viewport = currentViewport();
   return {viewport, y: event.clientY, top: viewport.scrollTop, travel: viewport.clientHeight - thumb.offsetHeight,
@@ -815,9 +993,22 @@ bindDrag(thumb, event => {
 navDirectory.addEventListener("click", () => {
   revealPane("left");
   clearSearch();
+  if (workspace.dataset.surface === "file-reverse") changeProject(state.project);
+  else if (workspace.dataset.surface === "work" && !get("#tree-roots").childElementCount) void roots();
+});
+navFiles.addEventListener("click", () => {
+  revealPane("left");
+  showNavigator("files");
 });
 navSearch.addEventListener("click", () => {
   revealPane("left");
+  if (workspace.dataset.surface === "file-reverse") {
+    showNavigator("directory");
+    focusSearchOnMount = true;
+    changeProject(state.project);
+    return;
+  }
+  if (!filesTree.hidden || !workTree.hidden) showNavigator(lastSearch ? "search" : "directory");
   searchBox.focus();
   if (tree.hidden) return;
   const current = instances.current();

@@ -17,6 +17,7 @@
             <div class="ribbon-group" role="group" aria-labelledby="ribbon-project-label">
               <div class="ribbon-tools">
                 <button class="ribbon-tool ribbon-tool-large" id="project-reload" type="button"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6M20 4v7h-7"></path></svg>重读项目</button>
+                <button class="ribbon-tool ribbon-tool-large" id="project-work" type="button" disabled><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-12 5 2 2 5-5"></path></svg>工作目录</button>
                 <select id="project-select" aria-label="当前项目" disabled></select>
               </div>
               <span class="ribbon-label" id="ribbon-project-label">项目</span>
@@ -58,13 +59,15 @@
       </header>
       <div class="workbench-empty" id="workspace-empty" hidden>请选择项目或新建实例。</div>
       <main class="workspace" id="workspace" data-layout="three" role="tabpanel" hidden>
-        <aside class="panel navigator" id="concept-navigator" aria-label="概念导航">
+        <aside class="panel navigator" id="concept-navigator" aria-label="项目导航">
           <nav class="workbench-rail" aria-label="目录工具">
             <button type="button" id="nav-directory" aria-label="查看概念目录" title="概念目录" aria-pressed="true"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3zM3 8V5h6"></path></svg></button>
             <button type="button" id="nav-search" aria-label="搜索目录" title="搜索目录" aria-pressed="false"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-2 5 6 6"></path></svg></button>
+            <button type="button" id="nav-files" aria-label="浏览项目文件" title="项目文件" aria-pressed="false"><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h10l5 5v10H4zM14 5v5h5M7 14h9m-9 3h7"></path></svg></button>
+            <button type="button" id="nav-work" aria-label="浏览工作目录" title="工作目录" aria-pressed="false"><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-12 5 2 2 5-5"></path></svg></button>
           </nav>
           <div class="navigator-body">
-            <div class="panel-heading nav-heading"><h2>概念目录</h2></div>
+            <div class="panel-heading nav-heading"><h2 id="navigator-title">概念目录</h2></div>
             <form id="concept-search-form">
               <div class="search-wrap">
                 <svg class="workbench-icon search-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0m-2 5 6 6"></path></svg>
@@ -78,17 +81,19 @@
               </div>
             </form>
             <div class="directory-scroll">
-              <nav id="concept-tree" class="tree-scroll" tabindex="0" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
+              <nav id="concept-tree" class="tree-scroll directory-tree" tabindex="0" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
               <section id="search-results" class="tree-scroll" tabindex="0" aria-label="检索结果" hidden>
                 <p id="search-status" class="tree-message" role="status"></p>
                 <div id="search-items"></div>
                 <button type="button" id="search-more" class="text-button" hidden>更多候选</button>
               </section>
+              <nav id="file-tree" class="tree-scroll directory-tree" tabindex="0" aria-label="项目文件树" hidden><ul class="tree-list" id="file-roots"></ul></nav>
+              <nav id="work-tree" class="tree-scroll directory-tree" tabindex="0" aria-label="工作目录" hidden></nav>
               <div class="directory-thumb" aria-hidden="true" hidden></div>
             </div>
           </div>
         </aside>
-        <div class="pane-grip" id="navigator-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="概念目录宽度" aria-controls="concept-navigator" title="拖动调整宽度，双击恢复">
+        <div class="pane-grip" id="navigator-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="项目导航宽度" aria-controls="concept-navigator" title="拖动调整宽度，双击恢复">
           <svg class="pane-grip-shape" viewBox="0 0 6 32" preserveAspectRatio="none" aria-hidden="true">
             <path d="M1.2 .5 Q.5 .5 .5 1.4 V30.6 Q.5 31.5 1.2 31.5 H1.6 Q2.2 31.5 2.7 30.5 L5.1 25 Q5.5 24.1 5.5 23 V9 Q5.5 7.9 5.1 7 L2.7 1.5 Q2.2 .5 1.6 .5 Z"></path>
           </svg>
@@ -121,6 +126,7 @@
           </div>
           <div class="graph-status"><span id="graph-completeness"></span><span class="graph-pan-hint">拖动空白处平移 · Ctrl＋滚轮缩放</span></div>
         </section>
+        <section class="panel map-panel work-reading-panel" id="work-center" aria-label="工作阅读" hidden></section>
         <div class="pane-grip" id="inspector-grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="检查器宽度" aria-controls="node-inspector" title="拖动调整宽度，双击恢复">
           <svg class="pane-grip-shape" viewBox="0 0 6 32" preserveAspectRatio="none" aria-hidden="true">
             <path d="M1.2 .5 Q.5 .5 .5 1.4 V30.6 Q.5 31.5 1.2 31.5 H1.6 Q2.2 31.5 2.7 30.5 L5.1 25 Q5.5 24.1 5.5 23 V9 Q5.5 7.9 5.1 7 L2.7 1.5 Q2.2 .5 1.6 .5 Z"></path>
@@ -130,6 +136,7 @@
           <div class="inspector-scroll" id="inspector-scroll">
             <div class="inspector-empty" id="inspector-empty"><h2>检查器</h2><p>选择节点查看摘要、邻域和源码入口。</p></div>
             <div id="concept-inspector" hidden></div>
+            <section id="work-relations" aria-label="工作项关系" hidden></section>
             <section class="source-inspector" id="source-inspector" aria-labelledby="source-title" hidden>
               <div class="source-heading">
                 <h2 id="source-title" tabindex="-1">源码阅读</h2>
@@ -163,6 +170,7 @@
         <span class="top-meta" id="project-meta"></span>
       </footer>
       <div id="workspace-dialogs"></div>
+      <div class="workbench-toast" id="workspace-toast" role="status" aria-atomic="true"></div>
     </div>
   </body>
 </html>

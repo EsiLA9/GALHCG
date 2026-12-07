@@ -14,7 +14,7 @@ from project_preview.codegraph.store import Store
 
 PROJECT = Path(__file__).resolve().parents[1]
 FIXTURE = PROJECT / "GALHCG-Unified-CodeGraph-Tasks" / "fixture"
-TOOLS = {"graph_project", "graph_search", "graph_inspect", "graph_read", "graph_edit", "graph_health"}
+TOOLS = {"graph_project", "graph_search", "graph_inspect", "graph_read", "graph_edit", "graph_health", "work_monitor"}
 
 
 class CodeGraphStdioTests(unittest.IsolatedAsyncioTestCase):
@@ -60,6 +60,16 @@ class CodeGraphStdioTests(unittest.IsolatedAsyncioTestCase):
             schema_bytes = len(listed.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8"))
             empty = await self.call(client, "graph_project", {"workspace_path": str(self.root / "src")})
             self.assertEqual((empty["name"], empty["modules"], empty["revision"]), ("游戏", [], 0))
+            self.assertTrue(by_name["work_monitor"].annotations.read_only_hint)
+            work = await self.call(client, "work_monitor", {"project_id": "demo"})
+            self.assertFalse(work["configured"])
+            work_file = self.root / "ai/plan/other-work/task-0484-demo.md"
+            work_file.parent.mkdir(parents=True)
+            work_file.write_text("# 读任务\n状态：待验收\n", encoding="utf-8")
+            task = await self.call(client, "work_monitor", {"project_id": "demo", "view": "task", "id": "task-0484"})
+            self.assertEqual(task["item"]["state"], "待验收")
+            self.assertIn("读任务", task["body"])
+            await self.call(client, "work_monitor", {"project_id": "demo", "revision": 0}, "invalid_input")
             attention = await self.call(client, "graph_health", {"project_id": "demo", "check": "attention"})
             self.assertEqual((attention["level"], attention["results"]), ("quiet", []))
             await self.call(client, "graph_inspect", {"project_id": "demo", "node_id": "old"}, "invalid_input")

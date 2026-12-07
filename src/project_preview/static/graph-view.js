@@ -42,7 +42,53 @@ export function workbenchIcon(path) {
   return art;
 }
 
-const chevron = () => workbenchIcon("M9 5l7 7-7 7");
+export const directoryIcons = {
+  folder: "M3 6h6l2 2h10v12H3z",
+  file: "M5 3h9l5 5v13H5zM14 3v6h5",
+};
+const gear = "M9 3h6l.6 2.5 2 .9 2.3-.8 2.1 3.7-1.8 1.7v2l1.8 1.7-2.1 3.7-2.3-.8-2 .9L15 21H9l-.6-2.5-2-.9-2.3.8L2 14.7l1.8-1.7v-2L2 9.3l2.1-3.7 2.3.8 2-.9zM15 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0z";
+
+export function folderAction(label, activate) {
+  const action = button("", activate, "file-folder-action");
+  action.setAttribute("aria-label", label);
+  action.title = label;
+  action.append(workbenchIcon(gear));
+  return action;
+}
+
+export function directoryRow({name, icon, activate, expand, expandable = Boolean(expand), depth = 0, hint = name,
+  status, action}) {
+  const row = element("div", "tree-row");
+  row.style.setProperty("--tree-depth", depth);
+  const toggle = button("", expand || (() => {}), "tree-toggle");
+  toggle.append(workbenchIcon("M9 5l7 7-7 7"));
+  toggle.classList.toggle("empty", !expandable);
+  toggle.disabled = !expand;
+  if (expand) {
+    toggle.setAttribute("aria-label", "展开或收起 " + name);
+    toggle.setAttribute("aria-expanded", "false");
+  }
+  const choose = button("", activate, "tree-select");
+  const label = element("span", "tree-name", name);
+  label.title = name;
+  choose.title = hint;
+  choose.append(workbenchIcon(icon), label);
+  row.append(toggle, choose);
+  if (status) {
+    const state = element("span", "tree-state", status);
+    state.title = status;
+    choose.setAttribute("aria-description", status);
+    row.append(state);
+  }
+  if (action) row.append(action);
+  return {row, choose, toggle};
+}
+
+export function markDirectoryRow(row, current) {
+  row.classList.toggle("selected", current);
+  row.querySelector(".tree-select").setAttribute("aria-current", String(current));
+}
+
 const treeIcons = {
   Module: "M3 6h6l2 2h10v11H3z",
   Concept: "M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4",
@@ -85,8 +131,7 @@ export function graphView({call, select, showFile, report, revision, useRevision
   function mark(name) {
     selected = name;
     for (const [rowName, row] of treeRows) {
-      row.classList.toggle("selected", name === rowName);
-      row.querySelector(".tree-select").setAttribute("aria-current", name === rowName ? "true" : "false");
+      markDirectoryRow(row, name === rowName);
     }
     for (const card of graphCards.values()) {
       card.classList.toggle("selected", card.dataset.name === name);
@@ -124,25 +169,18 @@ export function graphView({call, select, showFile, report, revision, useRevision
         continue;
       }
       const item = element("li");
-      const row = element("div", "tree-row");
       const children = element("ul", "tree-list");
-      const toggle = button("", async () => {
-        if (toggle.getAttribute("aria-expanded") === "true") {
-          toggle.setAttribute("aria-expanded", "false");
-          children.hidden = true;
-          return;
-        }
-        await openBranch();
-      }, "tree-toggle");
-      toggle.append(chevron());
-      toggle.setAttribute("aria-label", "展开或收起 " + entry.name);
-      toggle.setAttribute("aria-expanded", "false");
-      toggle.classList.toggle("empty", !entry.has_children);
-      const choose = button("", () => select(entry.name), "tree-select");
-      choose.append(workbenchIcon(treeIcons[entry.type] || treeIcons.Concept), element("span", "tree-name", entry.name));
+      const {row, toggle, choose} = directoryRow({
+        name: entry.name, icon: treeIcons[entry.type] || treeIcons.Concept, hint: entry.summary,
+        activate: () => select(entry.name), expandable: entry.has_children,
+        async expand() {
+          if (toggle.getAttribute("aria-expanded") === "true") {
+            toggle.setAttribute("aria-expanded", "false");
+            children.hidden = true;
+          } else await openBranch();
+        },
+      });
       row.dataset.type = entry.type || "Concept";
-      choose.title = entry.summary;
-      row.append(toggle, choose);
       row.treeEntry = entry;
       row.restoreBranch = async (count, live) => {
         await openBranch();
@@ -319,7 +357,8 @@ export function graphView({call, select, showFile, report, revision, useRevision
         treeRows.delete(change.name);
         treeRows.set(change.new_name, row);
         row.treeEntry.name = change.new_name;
-        row.querySelector(".tree-name").textContent = change.new_name;
+        const label = row.querySelector(".tree-name");
+        label.textContent = label.title = change.new_name;
         row.querySelector(".tree-toggle").setAttribute("aria-label", "展开或收起 " + change.new_name);
       } else if (change.op === "move" && row) {
         const item = row.parentElement;

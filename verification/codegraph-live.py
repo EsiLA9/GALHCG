@@ -33,7 +33,9 @@ async def verify(command: str, args: list[str], *, observation: str = ""):
             return data, len(result.content[0].text.encode("utf-8"))
 
         schema = await client.list_tools()
-        assert len(schema.tools) == 6
+        assert {tool.name for tool in schema.tools} == {
+            "graph_project", "graph_search", "graph_inspect", "graph_read", "graph_edit", "graph_health", "work_monitor",
+        }
         project, _ = await call("graph_project", {"workspace_path": str(ROOT / "src")})
         assert project["project_id"] == "galhcg" and project["revision"] == 0
         changes = json.loads((FIXTURES / "galhcg-graph-create.json").read_text(encoding="utf-8"))["changes"]
@@ -230,6 +232,7 @@ def main():
 def verify_browser():
     from project_preview.codegraph.edit import edit
     from project_preview.codegraph.projects import Projects
+    from project_preview.codegraph.protocol import invoke
     from project_preview.codegraph.store import Store
     from project_preview.codegraph.ui import make_handler
 
@@ -241,6 +244,60 @@ def verify_browser():
         projects = Projects(Store(base / "data"))
         projects.add("demo", project, "DemoGame")
         projects.add("other", other, "Other")
+        work_sample = base / "work-sample"
+        long_label = "long-" + "directory-name-" * 5 + "end"
+        for group in ("alpha", "beta", "empty"):
+            directory = work_sample / "ai" / "initiatives" / group
+            directory.mkdir(parents=True)
+            (directory / "initiative.json").write_text(json.dumps(
+                {"title": long_label if group == "empty" else group, "state": "active",
+                 "tasks": [] if group == "empty" else ["task-0010"]}
+            ), encoding="utf-8")
+            (directory / "README.md").write_text(f"# {group}\n", encoding="utf-8")
+        (work_sample / "ai/initiatives/focus.json").write_text('{"initiative":null,"task":null}', encoding="utf-8")
+        (work_sample / "ai/plan").mkdir()
+        for task in ("task-0002", "task-0010", "task-0100"):
+            title = long_label if task == "task-0002" else task
+            (work_sample / f"ai/plan/{task}-work.md").write_text(f"# {title}\n状态：待处理\n", encoding="utf-8")
+        (work_sample / "ai/plan/task-0010-work.md").write_text(
+            "# task-0010\n状态：待处理\n\n"
+            "| 项目 | 结果 |\n| --- | --- |\n| **表格** | `测试值` |\n\n"
+            "> 一段引用\n\n- [x] 完成项\n- 外层\n  1. *嵌套项*\n\n"
+            "[[ai/guide/reading-note|可读取笔记]] [[不存在的笔记|不可读取笔记]]\n\n"
+            "<script>throw new Error('markup must be plain text')</script>\n",
+            encoding="utf-8",
+        )
+        (work_sample / "ai/guide").mkdir()
+        (work_sample / "ai/guide/reading-note.md").write_text("已定位参考笔记\n", encoding="utf-8")
+        (work_sample / long_label).mkdir()
+        (work_sample / long_label / "readme.txt").write_text("tree row", encoding="utf-8")
+        projects.add("work-sample", work_sample, "Work Sample")
+        assert edit(projects, "work-sample", [{"op": "create", "name": long_label, "type": "Module",
+                                                "summary": "Tree row layout"}], revision=0)["committed"]
+        work_root = os.environ.get("CODEGRAPH_WORK_ROOT")
+        if work_root:
+            work_root = Path(work_root).resolve(strict=True)
+            projects.add("aronaclicker", work_root, "AronaClicker")
+            args = {"project_id": "aronaclicker"}
+            overview = invoke(projects, "work_monitor", args)
+            assert overview["focus"]["state"] == "empty" and overview["diagnostics"]["count"] == 0, overview
+            assert "task-0482" in {item["id"] for item in overview["ungrouped"]}
+            for view, id in (("initiative", "authoring-package"), ("initiative", "game-package-pipeline"),
+                             ("task", "task-0484")):
+                detail = invoke(projects, "work_monitor", {**args, "view": view, "id": id})
+                assert detail["ok"], detail
+                local = (work_root / detail["item"]["path"]).read_bytes().decode("utf-8-sig")
+                assert detail["body"] == local[:len(detail["body"])]
+                if id == "authoring-package":
+                    assert detail["members"] == []
+                elif id == "game-package-pipeline":
+                    assert len(detail["members"]) > 1
+                else:
+                    assert detail["item"]["path"].startswith("ai/plan/other-work/")
+                    assert detail["item"]["state"] in local.splitlines()[2]
+            assert invoke(projects, "graph_project", args)["revision"] == 0
+            print(f"Verified the actual AronaClicker worktree: {overview['initiative_count']} initiatives, "
+                  f"{overview['task_count']} tasks, {overview['ungrouped_count']} ungrouped.", flush=True)
         changes = json.loads((FIXTURES / "graph-create.json").read_text(encoding="utf-8"))["changes"]
         result = edit(projects, "demo", changes, revision=0)
         assert result["committed"], result
@@ -264,6 +321,7 @@ def verify_browser():
         ]
         assert edit(projects, "galhcg", extra, revision=1)["committed"]
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "CODEGRAPH_BROWSER_DB": str(base / "data"),
+               "CODEGRAPH_WORK_SAMPLE": str(work_sample),
                "CODEGRAPH_BROWSER_ROOT": str(project), "CODEGRAPH_BROWSER_PYTHON": sys.executable}
         with ThreadingHTTPServer(("127.0.0.1", 0), make_handler(projects, "test-session")) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)

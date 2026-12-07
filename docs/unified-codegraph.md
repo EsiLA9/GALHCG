@@ -17,4 +17,4 @@ project-preview-ui --data-dir 'C:\CodeGraphData'
 
 建图可在同批创建节点、附带源码映射并添加横向关系。按返回的当前 `revision` 直接提交，或先用 `preview=true` 查看影响。正式提交重新核对修订。明确复核使用单独的 `review` 批次。 `graph_health(check="changed", ...)` 查看当前文件与已保存基线的比较结果。
 
-六工具及字段以 SDK 的 `tools/list` 响应为准。可用 [固定建图输入](../GALHCG-Unified-CodeGraph-Tasks/fixture/graph-create.json) 和 [协议示例](../GALHCG-Unified-CodeGraph-Tasks/spec/03-mcp-contract.md) 做本地试用。
+工程图公开六个 `graph_*` 工具，另有只读工作查询 `work_monitor`。字段以 SDK 的 `tools/list` 响应为准。可用 [固定建图输入](../GALHCG-Unified-CodeGraph-Tasks/fixture/graph-create.json) 和 [协议示例](../GALHCG-Unified-CodeGraph-Tasks/spec/03-mcp-contract.md) 做本地试用。

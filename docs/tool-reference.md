@@ -1,6 +1,8 @@
-# 六工具参考
+# MCP 工具参考
 
 实际输入字段以 SDK 的 `tools/list` 为准。
+
+## 六工具参考
 
 | 工具 | 常用调用 |
 | --- | --- |
@@ -28,3 +30,20 @@
 ```
 
 返回每个概念在该文件上的角色、字面符号和说明。需要读文件正文时显式调用 `graph_read`。
+
+## 查看项目当前工作
+
+MCP 的 `work_monitor` 与浏览器的 `POST /api/work-monitor` 接受相同 JSON，HTTP 请求沿用本地界面会话。先由 `graph_project` 取得项目 ID，然后查询工作资料。
+
+| 操作 | 参数示例 | 返回内容 |
+| --- | --- | --- |
+| 概览 | `{"project_id":"aronaclicker"}` | Initiative 和未归组 Task、正式状态计数、公开 Focus、诊断摘要。 |
+| Initiative | `{"project_id":"aronaclicker","view":"initiative","id":"game-package-pipeline"}` | 正式状态、正文相对路径、按清单排列的成员及 Markdown。无法唯一定位的成员保留 ID。 |
+| Task | `{"project_id":"aronaclicker","view":"task","id":"task-0484"}` | 实际位置、正式状态、全部收录组及 Markdown。文件移动后按稳定 ID 重新定位。 |
+| 诊断 | `{"project_id":"aronaclicker","view":"diagnostics"}` | 文件位置、问题代码与相关 ID。 |
+
+概览和诊断可调整 `limit`，最多 50 条。响应有 `next_offset` 时，把该值作为 `offset`，连同同次响应的 `snapshot` 传到下一次查询。详情的偏移按 Markdown 字符计，从 0 开始。工作文件变化时返回 `snapshot_changed`，从首页重读即可。
+
+响应标明登记根、UTC 读取时间、工作文件快照，以及首次读取可取得的 Git HEAD。快照来自实际工作文件内容和诊断。Git HEAD 单独反映提交位置，工程图修订由图服务维护。工作资料随查询重新扫描，`configured: false` 表示当前工作树未采用该合同。公开 Focus 区分未选择、缺失、无效、不可读和引用无法确认。
+
+GALHCG 的读取端容许同一个 Task 被不同 Initiative 收录。Task 的 `item.initiatives` 返回完整的组 ID 列表，详情的 `owners` 给出组信息。原 `item.initiative` 在恰有一组时保留该 ID。同一清单内重复成员、多个文件使用同一 Task ID 继续产生诊断。组合 Focus 须命中指定组，Task-only Focus 只接受未归组项。此容错仅适用于 GALHCG 的读取与展示，AronaClicker 的维护规则仍由项目自己的合同和脚本定义。

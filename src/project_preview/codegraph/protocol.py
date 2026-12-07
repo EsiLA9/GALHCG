@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..work_monitor import work_monitor
 from .edit import edit
 from .health import graph_health
 from .inspect import graph_inspect, graph_project
@@ -211,6 +212,15 @@ class HealthArgs(Closed):
     revision: Offset = None
 
 
+class WorkArgs(Closed):
+    project_id: ProjectId
+    view: Literal["overview", "initiative", "task", "diagnostics"] = "overview"
+    id: PathValue = None
+    offset: Offset = 0
+    limit: Limit = 30
+    snapshot: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] = None
+
+
 def _inspect(projects: Projects, *, project_id: str, name=None, names=None, path=None, view="card",
              limit=None, offset=0, revision=None) -> dict:
     if view == "observation":
@@ -230,6 +240,8 @@ TOOLS = {
     "graph_read": (ReadArgs, "Read current files, locate a literal symbol, list a directory or read a batch.", graph_read),
     "graph_edit": (EditArgs, "Apply one graph batch at the current revision or preview its effects.", edit),
     "graph_health": (HealthArgs, "Read a short attention overview or run a targeted graph health check.", graph_health),
+    "work_monitor": (WorkArgs, "Read live Initiative and Task files, public Focus, or diagnostics by project ID. "
+                     "Use overview first, then initiative or task with a formal ID.", work_monitor),
 }
 
 

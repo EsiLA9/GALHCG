@@ -113,8 +113,8 @@ export function browseInstances({tabs, workspace, newButton, providers, beforeLe
   return {
     open,
     current: () => active,
-    recent(kind, project) {
-      return records.filter(item => item.kind === kind && item.ref.project === project)
+    recent(kind, project, matches = () => true) {
+      return records.filter(item => item.kind === kind && item.ref.project === project && matches(item))
         .reduce((latest, item) => !latest || latest.visited < item.visited ? item : latest, null);
     },
     capture: () => active && (ready ? providers[active.kind].capture(active) : active.reading),

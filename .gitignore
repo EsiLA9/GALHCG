@@ -34,6 +34,11 @@
 !/src/project_preview/static/codegraph.css
 !/src/project_preview/static/codegraph-workspace.js
 !/src/project_preview/static/browse-instances.js
+!/src/project_preview/static/file-directory.js
+!/src/project_preview/static/file-reverse.js
+!/src/project_preview/static/work-monitor.js
+!/src/project_preview/static/work-markdown.js
+!/src/project_preview/static/markdown-it.min.js
 !/src/project_preview/static/graph-view.js
 !/src/project_preview/static/graph-editor.js
 !/src/project_preview/static/graph-health.js

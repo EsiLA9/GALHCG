@@ -33,7 +33,8 @@ async def run_stdio(projects: Projects) -> None:
     server = Server(
         "GALHCG Unified CodeGraph",
         instructions="Identify the project by workspace, then use its returned project_id. "
-                     "Inspect by formal name and read current source only when needed.",
+                     "Inspect by formal name and read current source only when needed. "
+                     "Use work_monitor to read the project's live Initiative and Task files.",
         on_list_tools=list_tools,
         on_call_tool=call_tool,
     )
