@@ -42,6 +42,7 @@ export function createGraphCard() {
   card.append(choice, controls);
   const buttons = new Map();
 
+  choice.addEventListener("dblclick", () => item.actions.locate?.());
   choice.addEventListener("keydown", event => {
     if (event.key !== "ArrowLeft" || !item.state.expanded || !item.actions.collapse) return;
     event.preventDefault();
@@ -76,6 +77,7 @@ export function createGraphCard() {
       text.type.textContent = content.type;
       text.summary.textContent = [content.summary, content.detail].filter(Boolean).join("\n");
       text.summary.hidden = presentation.density === "compact" || !text.summary.textContent;
+      card.title = presentation.density === "summary" ? text.summary.textContent : "";
       if (state.expanded == null) choice.removeAttribute("aria-expanded");
       else choice.setAttribute("aria-expanded", String(state.expanded));
 
@@ -172,21 +174,9 @@ const treeIcons = {
 };
 const edgeNames = {parent: "父节点", children: "子节点", used_by: "被依赖", depends_on: "依赖", related_to: "相关", files: "源码"};
 
-export function graphView({call, select, showFile, report, revision, useRevision}) {
-  const roots = document.querySelector("#tree-roots");
-  const stage = document.querySelector("#graph-stage");
-  const canvas = document.querySelector("#graph-canvas");
-  const cards = document.querySelector("#graph-nodes");
-  const edges = document.querySelector("#graph-edges");
-  const status = document.querySelector("#graph-completeness");
-  const title = document.querySelector("#selected-title");
-  const summary = document.querySelector("#selected-summary");
-  const returnButton = document.querySelector("#show-structure");
-  const treeRows = new Map();
-  const graphCards = new Map();
-  let current = null;
-  let selected = null;
-  let loading = null;
+export function graphRenderer(stage, canvas, cards, edges) {
+  const views = new Map();
+  let scene = null;
   let zoom = 1;
 
   function retainViewport(left = stage.scrollLeft, top = stage.scrollTop) {
@@ -202,18 +192,268 @@ export function graphView({call, select, showFile, report, revision, useRevision
     stage.scrollTo(left, top);
   }
 
-  const structure = structureGraph({canvas, cards, edges, call, select, showFile, revision, useRevision, retainViewport,
-    visible: () => !current, selected: () => selected});
+  let pan = null;
+  stage.addEventListener("wheel", event => {
+    if (!event.ctrlKey) return;
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+    const nextZoom = Math.max(0.5, Math.min(2, zoom * Math.exp(-event.deltaY * unit * 0.0015)));
+    if (nextZoom === zoom) return;
+    const {left, top} = stage.getBoundingClientRect();
+    const x = event.clientX - left;
+    const y = event.clientY - top;
+    const ratio = nextZoom / zoom;
+    setViewport(nextZoom, Math.max(0, (stage.scrollLeft + x) * ratio - x),
+      Math.max(0, (stage.scrollTop + y) * ratio - y));
+    if (pan) pan = [event.clientX, event.clientY, stage.scrollLeft, stage.scrollTop];
+  }, {passive: false});
+  stage.addEventListener("pointerdown", event => {
+    if (event.target.closest("button") || ![0, 1].includes(event.button)) return;
+    pan = [event.clientX, event.clientY, stage.scrollLeft, stage.scrollTop];
+    stage.classList.add("is-panning");
+    stage.setPointerCapture(event.pointerId);
+  });
+  stage.addEventListener("pointermove", event => {
+    if (pan) stage.scrollTo(pan[2] + pan[0] - event.clientX, pan[3] + pan[1] - event.clientY);
+  });
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    stage.addEventListener(event, () => {
+      pan = null;
+      stage.classList.remove("is-panning");
+    });
+  }
+
+  function render(next) {
+    scene = next;
+    retainViewport();
+    const {elements, layout} = scene;
+    const positioned = new Map();
+    const layerKeys = new Set(elements.map(item => item.key));
+    for (const [key, view] of views) {
+      if (!layerKeys.has(key)) {
+        view.card.remove();
+        views.delete(key);
+      }
+    }
+    cards.dataset.graphProject = scene.projectId;
+    cards.dataset.graphRevision = scene.revision;
+    cards.dataset.graphLayout = layout.organization;
+    for (const item of elements) {
+      let view = views.get(item.key);
+      if (!view) {
+        view = createGraphCard();
+        views.set(item.key, view);
+        cards.append(view.card);
+      }
+      view.item = item;
+      view.card.classList.toggle("structure-card", Boolean(layout.roots));
+      view.update(item);
+      positioned.set(item.key, {view, width: view.card.offsetWidth, height: view.card.offsetHeight});
+    }
+
+    const outgoing = new Map();
+    for (const edge of scene.edges) {
+      if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
+      outgoing.get(edge.from).push(edge);
+    }
+    const widths = [];
+    function measure(key, depth) {
+      widths[depth] = Math.max(widths[depth] || 0, positioned.get(key).width);
+      for (const edge of outgoing.get(key) || []) measure(edge.to, depth + 1);
+    }
+    if (layout.roots) layout.roots.forEach(key => measure(key, 0));
+    else layout.columns.forEach((keys, depth) => {
+      widths[depth] = Math.max(0, ...keys.map(key => positioned.get(key).width));
+    });
+    const columns = [24];
+    widths.forEach((width, depth) => { columns[depth + 1] = columns[depth] + width + 44; });
+    const paths = [];
+    const bottoms = [];
+    let right = columns.at(-1) - 20;
+    function line(d, kind) {
+      const path = document.createElementNS(svg, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", (kind === "depends_on" ? "dependency" : kind === "related_to" ? "related" : kind) + "-edge");
+      if (kind === "depends_on") path.setAttribute("marker-end", "url(#codegraph-arrow)");
+      paths.push(path);
+    }
+    function placeGroup(keys, depth, start) {
+      let top = Math.max(start, bottoms[depth] ?? 20);
+      const x = columns[depth];
+      for (const key of keys) {
+        const item = positioned.get(key);
+        item.x = x;
+        item.top = top;
+        item.y = top + item.height / 2;
+        item.view.card.style.left = x + "px";
+        item.view.card.style.top = top + "px";
+        top += item.height + 16;
+      }
+      bottoms[depth] = top;
+    }
+    function placeTree(keys, depth, start) {
+      placeGroup(keys, depth, start);
+      for (const key of keys) {
+        const item = positioned.get(key);
+        const children = outgoing.get(key) || [];
+        const next = depth + 1;
+        const childX = columns[next];
+        if (children.length) {
+          placeTree(children.map(edge => edge.to), next,
+            item.y - positioned.get(children[0].to).height / 2);
+          const turn = childX - 22;
+          const kinds = new Set(children.map(edge => edge.kind));
+          for (const kind of kinds) {
+            const endpoints = children.filter(edge => edge.kind === kind).map(edge => positioned.get(edge.to).y);
+            line(`M${item.x + item.width} ${item.y} H${turn} V${Math.min(item.y, ...endpoints)} M${turn} ${item.y} V${Math.max(item.y, ...endpoints)}`, kind);
+          }
+          for (const {to, kind} of children) line(`M${turn} ${positioned.get(to).y} H${childX}`, kind);
+        }
+        const {card, controls} = item.view;
+        if (!controls.hidden) {
+          const controlTop = Math.max(item.top, bottoms[next] ?? 20);
+          controls.style.left = (childX - item.x - card.clientLeft) + "px";
+          controls.style.top = (controlTop - item.top - card.clientTop) + "px";
+          bottoms[next] = controlTop + controls.offsetHeight + 16;
+          right = Math.max(right, childX + controls.offsetWidth + 24);
+        }
+      }
+    }
+    if (layout.roots) placeTree(layout.roots, 0, 20);
+    else {
+      const heights = layout.columns.map(keys => keys.reduce((sum, key) => sum + positioned.get(key).height + 16, 0));
+      const tallest = Math.max(0, ...heights);
+      layout.columns.forEach((keys, depth) => placeGroup(keys, depth,
+        layout.centerColumn === depth ? 20 + (tallest - heights[depth]) / 2 : 20));
+      for (const edge of scene.edges) {
+        const a = positioned.get(edge.from);
+        const b = positioned.get(edge.to);
+        const from = a.x <= b.x ? a.x + a.width : a.x;
+        const to = a.x <= b.x ? b.x : b.x + b.width;
+        const turn = (from + to) / 2;
+        line(`M${from} ${a.y} C${turn} ${a.y} ${turn} ${b.y} ${to} ${b.y}`, edge.kind);
+      }
+    }
+    edges.replaceChildren(...paths);
+    canvas.style.setProperty("--graph-width", right + "px");
+    canvas.style.setProperty("--graph-height", (Math.max(0, ...bottoms) + 16) + "px");
+  }
+
+  function remeasure() {
+    if (scene && stage.isConnected && stage.clientWidth) render(scene);
+  }
+  const resize = new ResizeObserver(remeasure);
+  resize.observe(stage);
+  document.fonts?.addEventListener("loadingdone", remeasure);
+
+  return {
+    render, setViewport,
+    get zoom() { return zoom; },
+    get(key) { return views.get(key); },
+    mark(name) {
+      for (const view of views.values()) {
+        const {resource} = view.item;
+        view.item.state.selected = Boolean(name && resource.kind !== "Project" && resource.name === name);
+        view.select(view.item.state.selected);
+      }
+    },
+    reveal(key, center = false) {
+      const target = views.get(key)?.card;
+      if (!target) return;
+      const bounds = target.getBoundingClientRect();
+      const area = stage.getBoundingClientRect();
+      const move = (start, end, lo, hi) => center ? (start + end - lo - hi) / 2 :
+        start < lo ? start - lo - 12 : end > hi ? end - hi + 12 : 0;
+      setViewport(zoom, stage.scrollLeft + move(bounds.left, bounds.right, area.left, area.right),
+        stage.scrollTop + move(bounds.top, bounds.bottom, area.top, area.bottom));
+    },
+    clear() {
+      scene = null;
+      views.clear();
+      cards.replaceChildren();
+      edges.replaceChildren();
+      for (const attribute of ["graphProject", "graphRevision", "graphLayout"]) delete cards.dataset[attribute];
+    },
+    dispose() {
+      resize.disconnect();
+      document.fonts?.removeEventListener("loadingdone", remeasure);
+    },
+  };
+}
+
+export function pathScene({projectId, revision, projectName, paths, files = null, pick, locate, openFile, selected}) {
+  const root = {key: "root", resource: {kind: "Project"}, content: {title: projectName, type: "项目"},
+    presentation: {density: "compact"}, state: {}, actions: {open() {}}};
+  const elements = new Map([[root.key, root]]);
+  const edges = new Map();
+  const columns = [[root.key]];
+  function connect(from, to, kind) {
+    edges.set(JSON.stringify([from, to, kind]), {from, to, kind});
+  }
+  for (const route of paths) {
+    let from = root.key;
+    route.nodes.forEach((node, index) => {
+      const key = "node:" + node.name;
+      if (!elements.has(key)) {
+        const column = columns[index + 1] ??= [];
+        column.push(key);
+        elements.set(key, {key, resource: {kind: node.type, name: node.name},
+          content: {title: node.name, type: node.type},
+          presentation: {density: "compact"}, state: {selected: node.name === selected},
+          actions: {open: () => pick(node.name), locate: () => locate(node.name)}});
+      }
+      if (index === route.nodes.length - 1 && route.hit) {
+        const item = elements.get(key);
+        item.content.summary = route.hit.summary;
+        item.content.detail = route.hit.matched.map(match => [match.value, match.alias_note].filter(Boolean).join(" · ")).join(" / ");
+        item.presentation.density = "summary";
+        item.state.matched = true;
+      }
+      connect(from, key, "contains");
+      from = key;
+    });
+    if (route.path) connect(from, "file:" + route.path, "mapping");
+  }
+  if (files) {
+    const keys = [];
+    for (const [path, file] of files) {
+      const key = "file:" + path;
+      keys.push(key);
+      elements.set(key, {key, resource: {kind: "File", path},
+        content: {title: path.split("/").at(-1), type: "文件", summary: path, detail: file?.message},
+        presentation: {density: "summary"}, state: {}, actions: {open: () => openFile(path)}});
+    }
+    if (keys.length) columns.push(keys);
+  }
+  return {projectId, revision, elements: [...elements.values()], edges: [...edges.values()], layout: files ?
+    {organization: "convergent", columns} : {organization: "projection", roots: [root.key]}};
+}
+
+export function graphView({call, select, locate, showFile, report, revision, useRevision}) {
+  const roots = document.querySelector("#tree-roots");
+  const stage = document.querySelector("#graph-stage");
+  const canvas = document.querySelector("#graph-canvas");
+  const cards = document.querySelector("#graph-nodes");
+  const edges = document.querySelector("#graph-edges");
+  const status = document.querySelector("#graph-completeness");
+  const title = document.querySelector("#selected-title");
+  const summary = document.querySelector("#selected-summary");
+  const returnButton = document.querySelector("#show-structure");
+  const treeRows = new Map();
+  let current = null;
+  let selected = null;
+  let loading = null;
+  const renderer = graphRenderer(stage, canvas, cards, edges);
+  let external = null;
+  const structure = structureGraph({renderer, call, select, showFile, revision, useRevision,
+    visible: () => !current && !external, selected: () => selected});
 
   function mark(name) {
     selected = name;
     for (const [rowName, row] of treeRows) {
       markDirectoryRow(row, name === rowName);
     }
-    for (const card of graphCards.values()) {
-      card.classList.toggle("selected", card.dataset.name === name);
-    }
-    structure.mark(name);
+    renderer.mark(name);
   }
 
   function updateTreeDepth(item, depth) {
@@ -325,79 +565,41 @@ export function graphView({call, select, showFile, report, revision, useRevision
     structure.setRoots(project, offset);
   }
 
-  function graphCard(key, data, x, y, role) {
-    let node = graphCards.get(key);
-    if (!node) {
-      node = button("", () => data.path ? showFile(data.path) : select(data.name), "graph-card");
-      node.dataset.name = data.name || "";
-      node.cardText = cardText(node);
-      graphCards.set(key, node);
-      cards.append(node);
-    }
-    node.classList.toggle("file-node", Boolean(data.path));
-    node.cardText.title.textContent = data.name || data.path;
-    node.cardText.type.textContent = role || data.type;
-    node.cardText.summary.textContent = data.note || data.summary || "";
-    node.title = [data.summary, data.note].filter(Boolean).join("\n");
-    node.style.left = x + "px";
-    node.style.top = y + "px";
-  }
-
   function draw() {
     if (!current) return;
-    retainViewport();
-    const desired = new Set();
-    const left = ["parent", "used_by"];
-    const right = ["children", "depends_on", "related_to", "files"];
-    const centerX = 300, centerY = 105;
-    const edgeNodes = [];
-    const show = (key, data, x, y, role) => {
-      desired.add(key);
-      graphCard(key, data, x, y, role);
+    const left = ["parent", "used_by"], right = ["children", "depends_on", "related_to", "files"];
+    const elements = [], edges = [];
+    const centerKey = "center:" + current.name;
+    const add = (key, data, role, focused = false) => {
+      elements.push({
+        key, resource: data.path ? {kind: "File", path: data.path} : {kind: data.type || "Concept", name: data.name},
+        content: {title: data.name || data.path, type: role, summary: data.summary, detail: data.note},
+        presentation: {density: focused ? "full" : "summary", maxWidth: 280},
+        state: {selected: data.name === selected, focused},
+        actions: {open: () => data.path ? showFile(data.path) : select(data.name),
+          locate: data.name && (() => locate(data.name))},
+      });
+      return key;
     };
-    show("center:" + current.name, current, centerX, centerY, "调查中心");
-    let height = centerY + 145;
-    for (const [groups, x] of [[left, 24], [right, 576]]) {
-      let y = 24;
-      for (const group of groups) {
-        for (const data of current[group] || []) {
-          show(group + ":" + (data.name || data.path), data, x, y, edgeNames[group]);
-          const line = document.createElementNS(svg, "path");
-          const incoming = group === "used_by" || group === "parent";
-          const fromX = incoming ? x + 220 : centerX + 220;
-          const toX = incoming ? centerX : x;
-          const fromY = (incoming ? y : centerY) + 48;
-          const toY = (incoming ? centerY : y) + 48;
-          const middle = (fromX + toX) / 2;
-          line.setAttribute("d", `M${fromX} ${fromY} C${middle} ${fromY} ${middle} ${toY} ${toX} ${toY}`);
-          line.setAttribute("class", group === "files" ? "mapping-edge" : group === "related_to" ? "related-edge" :
-            group === "used_by" || group === "depends_on" ? "dependency-edge" : "contains-edge");
-          if (group === "depends_on" || group === "used_by") line.setAttribute("marker-end", "url(#codegraph-arrow)");
-          edgeNodes.push(line);
-          y += 116;
-        }
-      }
-      height = Math.max(height, y);
-    }
-    edges.replaceChildren(...edgeNodes);
-    for (const [key, card] of graphCards) {
-      if (!desired.has(key)) {
-        card.remove();
-        graphCards.delete(key);
-      }
-    }
-    canvas.style.setProperty("--graph-width", "822px");
-    canvas.style.setProperty("--graph-height", (height + 24) + "px");
-    mark(selected);
+    add(centerKey, current, "调查中心", true);
+    const groups = names => names.flatMap(group => (current[group] || []).map(data => {
+      const key = add(group + ":" + (data.name || data.path), data, edgeNames[group]);
+      const incoming = group === "used_by" || group === "parent";
+      const kind = group === "files" ? "mapping" : group === "used_by" ? "depends_on" :
+        group === "parent" || group === "children" ? "contains" : group;
+      edges.push({from: incoming ? key : centerKey, to: incoming ? centerKey : key, kind});
+      return key;
+    }));
+    const columns = [groups(left), [centerKey], groups(right)];
+    renderer.render({projectId: current.project_id, revision: current.revision, elements, edges,
+      layout: {organization: "centered", columns, centerColumn: 1}});
   }
 
   function center(card) {
-    retainViewport();
-    if (!current) structure.clearPaint();
+    if (!current) renderer.clear();
+    external = null;
     current = {...card, parent: card.parent ? [{name: card.parent}] : [], offsets: {}, pages: {}};
-    for (const group of ["children", "used_by", "depends_on", "related_to", "files"]) {
-      if (card[group]) current[group] = [...card[group]];
-    }
+    for (const group of ["children", "used_by", "depends_on", "related_to", "files"]) current[group] = [...(card[group] || [])];
     title.textContent = card.name;
     summary.textContent = card.summary;
     returnButton.hidden = false;
@@ -405,12 +607,20 @@ export function graphView({call, select, showFile, report, revision, useRevision
     updateMore();
   }
 
-  function clearCenter() {
-    retainViewport();
+  function showScene(scene, caption, details = "") {
+    if (current || !external || external.layout.organization !== scene.layout.organization) renderer.clear();
     current = null;
-    graphCards.clear();
-    cards.replaceChildren();
-    edges.replaceChildren();
+    external = scene;
+    title.textContent = caption;
+    summary.textContent = details;
+    returnButton.hidden = false;
+    status.replaceChildren();
+    renderer.render(scene);
+  }
+
+  function clearCenter() {
+    current = external = null;
+    renderer.clear();
     status.replaceChildren();
     returnButton.hidden = true;
     title.textContent = structure.title() || "项目结构";
@@ -498,38 +708,11 @@ export function graphView({call, select, showFile, report, revision, useRevision
     }
   }
 
-  let pan = null;
-  stage.addEventListener("wheel", event => {
-    if (!event.ctrlKey) return;
-    event.preventDefault();
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
-    const nextZoom = Math.max(0.5, Math.min(2, zoom * Math.exp(-event.deltaY * unit * 0.0015)));
-    if (nextZoom === zoom) return;
-    const {left, top} = stage.getBoundingClientRect();
-    const x = event.clientX - left;
-    const y = event.clientY - top;
-    const ratio = nextZoom / zoom;
-    setViewport(nextZoom, Math.max(0, (stage.scrollLeft + x) * ratio - x),
-      Math.max(0, (stage.scrollTop + y) * ratio - y));
-    if (pan) pan = [event.clientX, event.clientY, stage.scrollLeft, stage.scrollTop];
-  }, {passive: false});
-  stage.addEventListener("pointerdown", event => {
-    if (event.target.closest("button") || ![0, 1].includes(event.button)) return;
-    pan = [event.clientX, event.clientY, stage.scrollLeft, stage.scrollTop];
-    stage.classList.add("is-panning");
-    stage.setPointerCapture(event.pointerId);
-  });
-  stage.addEventListener("pointermove", event => {
-    if (pan) stage.scrollTo(pan[2] + pan[0] - event.clientX, pan[3] + pan[1] - event.clientY);
-  });
-  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
-    stage.addEventListener(event, () => {
-      pan = null;
-      stage.classList.remove("is-panning");
-    });
-  }
   return {
-    mark, center, setRoots, applyTree, clearCenter,
+    mark, center, setRoots, applyTree, clearCenter, showScene,
+    reveal: renderer.reveal,
+    viewport: () => [renderer.zoom, stage.scrollLeft, stage.scrollTop],
+    setViewport: renderer.setViewport,
     refreshStructure: structure.refresh,
     capture() {
       return {
@@ -540,7 +723,7 @@ export function graphView({call, select, showFile, report, revision, useRevision
         }),
         structure: structure.capture(),
         canvas: [stage.scrollLeft, stage.scrollTop],
-        zoom,
+        zoom: renderer.zoom,
         neighborhood: current ? {...current.pages} : null,
       };
     },
@@ -561,31 +744,27 @@ export function graphView({call, select, showFile, report, revision, useRevision
           }
         }
       }
-      if (live()) setViewport(snapshot.zoom, ...snapshot.canvas);
+      if (live()) renderer.setViewport(snapshot.zoom, ...snapshot.canvas);
     },
-    hasVisible(name) { return [...graphCards.values()].some(card => card.dataset.name === name); },
     reset() {
-      current = null;
+      current = external = null;
       loading = null;
       selected = null;
       roots.replaceChildren();
-      cards.replaceChildren();
-      edges.replaceChildren();
+      renderer.clear();
       status.replaceChildren();
       summary.textContent = "";
       title.textContent = "项目结构";
       treeRows.clear();
-      graphCards.clear();
       structure.reset();
       returnButton.hidden = true;
-      setViewport(1, 0, 0);
+      renderer.setViewport(1, 0, 0);
     },
   };
 }
 
-function structureGraph({canvas, cards, edges, call, select, showFile, revision, useRevision, retainViewport, visible, selected}) {
+function structureGraph({renderer, call, select, showFile, revision, useRevision, visible, selected}) {
   const branches = new Map();
-  const painted = new Map();
   let root = null;
   let entryIntent = 0;
   let refreshJob = null;
@@ -645,23 +824,6 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     };
   }
 
-  function paint(item) {
-    let view = painted.get(item.key);
-    if (!view) {
-      view = createGraphCard();
-      view.card.classList.add("structure-card");
-      painted.set(item.key, view);
-      cards.append(view.card);
-    }
-    view.item = item;
-    view.update(item.element);
-    const {card, controls} = view;
-    item.card = card;
-    item.controls = controls;
-    item.width = card.offsetWidth;
-    item.height = card.offsetHeight;
-  }
-
   function nodeItem(data, scene, seen, siblings, owner = null) {
     if (data.path) return {data, key: JSON.stringify(["file", owner, data.path]), children: []};
     if (seen.has(data.name)) return null;
@@ -674,95 +836,30 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
 
   function draw() {
     if (!root || refreshJob?.owner === root || !visible()) return;
-    retainViewport();
-    const scene = {projectId: root.data.project_id, revision: root.data.revision, elements: [], edges: new Map(),
-      layout: {organization: "hierarchical"}};
+    const scene = {projectId: root.data.project_id, revision: root.data.revision, elements: [], edges: [],
+      layout: {organization: "hierarchical", roots: ["root"]}};
     const seen = new Set();
     const tree = {data: root.data, branch: root, root: true, key: "root",
       children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, scene, seen, root.modules)).filter(Boolean) : []};
     function describe(item) {
-      item.element = sceneElement(item, scene.revision);
-      scene.elements.push(item);
+      scene.elements.push({...sceneElement(item, scene.revision), structureItem: item});
       for (const child of item.children) {
-        scene.edges.set(child.key, {from: item.key, to: child.key, kind: child.data.path ? "mapping" : "contains"});
+        scene.edges.push({from: item.key, to: child.key, kind: child.data.path ? "mapping" : "contains"});
         describe(child);
       }
     }
     describe(tree);
-    const widths = [];
-    function measure(item, depth) {
-      widths[depth] = Math.max(widths[depth] || 0, item.width);
-      item.children.forEach(child => measure(child, depth + 1));
-    }
-    cards.dataset.graphProject = scene.projectId;
-    cards.dataset.graphRevision = scene.revision;
-    cards.dataset.graphLayout = scene.layout.organization;
-    for (const item of scene.elements) paint(item);
-    measure(tree, 0);
-    const wanted = new Set(scene.elements.map(item => item.key));
-    for (const [key, view] of painted) {
-      if (!wanted.has(key)) {
-        view.card.remove();
-        painted.delete(key);
-      }
-    }
-    const columns = [24];
-    widths.forEach((width, depth) => { columns[depth + 1] = columns[depth] + width + 44; });
-    const paths = [];
-    const columnBottoms = [];
-    let right = columns.at(-1) - 20;
-    function line(d, kind) {
-      const edge = document.createElementNS(svg, "path");
-      edge.setAttribute("d", d);
-      edge.setAttribute("class", kind + "-edge");
-      paths.push(edge);
-    }
-    function placeGroup(items, depth, start) {
-      let top = Math.max(start, columnBottoms[depth] ?? 20);
-      for (const item of items) {
-        item.top = top;
-        item.y = top + item.height / 2;
-        item.card.style.left = columns[depth] + "px";
-        item.card.style.top = top + "px";
-        top += item.height + 16;
-      }
-      columnBottoms[depth] = top;
-      for (const item of items) {
-        const next = depth + 1;
-        const childX = columns[next];
-        if (item.children.length) {
-          placeGroup(item.children, next, item.y - item.children[0].height / 2);
-          const x = childX - 22;
-          line(`M${columns[depth] + item.width} ${item.y} H${x} V${item.children.at(-1).y}`,
-               item.children.every(child => scene.edges.get(child.key).kind === "mapping") ? "mapping" : "contains");
-          for (const child of item.children) {
-            line(`M${x} ${child.y} H${childX}`, scene.edges.get(child.key).kind);
-          }
-        }
-        const {controls} = item;
-        if (!controls.hidden) {
-          const controlTop = Math.max(item.top, columnBottoms[next] ?? 20);
-          controls.style.left = (childX - columns[depth] - item.card.clientLeft) + "px";
-          controls.style.top = (controlTop - item.top - item.card.clientTop) + "px";
-          columnBottoms[next] = controlTop + controls.offsetHeight + 16;
-          right = Math.max(right, childX + controls.offsetWidth + 24);
-        }
-      }
-    }
-    placeGroup([tree], 0, 20);
-    edges.replaceChildren(...paths);
-    canvas.style.setProperty("--graph-width", right + "px");
-    canvas.style.setProperty("--graph-height", (Math.max(...columnBottoms) + 16) + "px");
+    renderer.render(scene);
   }
 
   async function enterCard(entry) {
     const intent = ++entryIntent;
     if (entry.data.path) return showFile(entry.data.path);
     if (entry.root) return setOpen(entry, true);
-    const view = painted.get(entry.key);
+    const view = renderer.get(entry.key);
     const result = await select(entry.data.name);
-    if (!result || intent !== entryIntent || painted.get(entry.key) !== view || !visible()) return;
-    const item = view.item;
+    if (!result || intent !== entryIntent || renderer.get(entry.key) !== view || !visible()) return;
+    const item = view.item.structureItem;
     for (const {name} of item.siblings) {
       const peer = branches.get(name);
       if (peer && peer !== item.branch) peer.open = false;
@@ -896,17 +993,8 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     }
   }
 
-  document.fonts?.addEventListener("loadingdone", draw);
-  function clearPaint() {
-    for (const {card} of painted.values()) card.remove();
-    painted.clear();
-    delete cards.dataset.graphProject;
-    delete cards.dataset.graphRevision;
-    delete cards.dataset.graphLayout;
-    edges.replaceChildren();
-  }
   return {
-    setRoots: publishRoots, draw, clearPaint, refresh,
+    setRoots: publishRoots, draw, refresh,
     capture() {
       if (!root) return null;
       return {count: root.modules.length, open: root.open,
@@ -939,12 +1027,6 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
       }
     },
     title: () => root?.data.name,
-    mark(name) {
-      for (const view of painted.values()) {
-        const {resource} = view.item.element;
-        view.select(Boolean(name && resource.kind !== "Project" && resource.name === name));
-      }
-    },
-    reset() { root = null; refreshJob = null; branches.clear(); clearPaint(); },
+    reset() { root = null; refreshJob = null; branches.clear(); },
   };
 }

@@ -8,12 +8,14 @@ from pydantic import Field, ValidationError
 
 from ..work_monitor import INITIATIVE_ID, PLAN, TASK_FILE, TASK_ID, WorkScan
 from ..filesystem import ToolFailure
+from . import nodes
+from .inspect import _conflict
 from ..ui_server import local_handler, serve_handler
 from .file_reverse import reverse_files
 from .projects import Projects
 from .paths import ProjectPaths, _path_error, resolve_path
-from .protocol import Closed, Limit, Offset, PathValue, ProjectId, invoke
-from .query import MAX_OUTPUT_BYTES, page
+from .protocol import Closed, Limit, Name, Offset, PathValue, ProjectId, invoke
+from .query import MAX_OUTPUT_BYTES, json_size, page
 from .store import CodeGraphError
 
 
@@ -22,6 +24,52 @@ ASSETS = {"app.css", "codegraph.css", "codegraph-workspace.js", "graph-view.js",
           "work-monitor.js", "work-markdown.js", "markdown-it.min.js"}
 ROUTES = {"/api/" + name: "graph_" + name for name in ("project", "search", "inspect", "read", "edit", "health")}
 ROUTES["/api/work-monitor"] = "work_monitor"
+
+
+class HierarchyPathsArgs(Closed):
+    project_id: ProjectId
+    revision: Offset
+    names: Annotated[list[Name], Field(min_length=1, max_length=50)]
+    offset: Offset = 0
+
+
+def hierarchy_paths(projects: Projects, body: dict) -> dict:
+    try:
+        args = HierarchyPathsArgs.model_validate(body)
+        names = list(dict.fromkeys(args.names))
+        with projects.store.transaction() as connection:
+            project = projects.get(args.project_id, connection=connection)
+            actual = project["revision"]
+            if args.revision != actual:
+                return _conflict(actual)
+            result = {"ok": True, "project_id": args.project_id, "revision": actual,
+                      "targets": [], "nodes": [], "complete": True, "next_offset": None}
+            known = set()
+            for name in names[args.offset:]:
+                node = nodes.lookup_name(connection, args.project_id, name)
+                ancestors = nodes.ancestors(connection, args.project_id, node["node_id"])
+                additions = []
+                parent = None
+                for part in (*ancestors, node):
+                    if part["name"] not in known:
+                        additions.append({"name": part["name"], "type": part["type"], "parent": parent})
+                    parent = part["name"]
+                targets = [*result["targets"], node["name"]]
+                end = args.offset + len(targets)
+                complete = end >= len(names)
+                candidate = {**result, "targets": targets, "nodes": [*result["nodes"], *additions],
+                             "complete": complete, "next_offset": None if complete else end}
+                if json_size(candidate) > MAX_OUTPUT_BYTES:
+                    if not result["targets"]:
+                        raise CodeGraphError("output_budget", "输出上限不足以返回下一条完整层级路径。")
+                    break
+                result = candidate
+                known.update(part["name"] for part in additions)
+        return result
+    except ValidationError:
+        return {"ok": False, "error": "invalid_input", "message": "层级路径查询参数不合法。"}
+    except CodeGraphError as exc:
+        return {"ok": False, "error": exc.code, "message": str(exc)}
 
 
 class DirectoryArgs(Closed):
@@ -135,6 +183,8 @@ def make_handler(projects: Projects, token: str, *, dev: bool = False):
             return reverse_files(projects, body)
         if path == "/api/work-links":
             return work_links(projects, body)
+        if path == "/api/hierarchy-paths":
+            return hierarchy_paths(projects, body)
         return invoke(projects, ROUTES.get(path, ""), body)
 
     return local_handler(

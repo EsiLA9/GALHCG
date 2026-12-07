@@ -30,7 +30,7 @@ async function verify(page) {
   await click(tree, "展开或收起 Working Copy");
   await click(tree, "Working Copy");
   await view.getByRole("heading", {name: "Working Copy", exact: true}).waitFor();
-  await click(page, "聚焦所选节点");
+  await click(page, "关系调查");
   await equal(center, "Working Copy");
   const before = await page.evaluate(() => {
     window.originalHosts = ["workbench-toolbar", "concept-tree", "graph-stage", "node-inspector"]
@@ -44,7 +44,7 @@ async function verify(page) {
   await click(tree, "展开或收起 Working Copy");
   await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
   await click(tree, "展开或收起 Working Copy");
-  await click(page, "聚焦所选节点");
+  await click(page, "关系调查");
   await equal(center, "Definition Editing");
   assert.equal(await page.evaluate(() => window.originalHosts.every(node => document.getElementById(node.id) === node)), true);
 
@@ -53,7 +53,20 @@ async function verify(page) {
   assert.equal(await page.locator("#search-items button").count(), 2);
   await page.locator("#search-items").getByRole("button", {name: /Game Save/}).click();
   await view.getByRole("heading", {name: "Game Save", exact: true}).waitFor();
-  await equal(center, "Definition Editing");
+  await equal(center, "搜索汇总");
+  const graph = page.locator("#graph-nodes");
+  assert.equal(await graph.getAttribute("data-graph-layout"), "projection");
+  assert.equal(await graph.locator(".graph-card-match").count(), 2);
+  await click(page, "在层级图定位");
+  await page.getByText("层级定位 · Game Save", {exact: true}).first().waitFor();
+  assert.equal(await graph.getAttribute("data-graph-layout"), "focus");
+  await graph.locator('.graph-card-focus[data-name="Game Save"]').waitFor();
+  await page.locator("#search-items").getByRole("button", {name: /Definition Editing/}).click();
+  await graph.locator('.graph-card-focus[data-name="Definition Editing"]').waitFor();
+  await click(page, "返回搜索汇总");
+  assert.equal(await graph.getAttribute("data-graph-layout"), "projection");
+  await page.locator("#search-items").getByRole("button", {name: /Game Save/}).click();
+  await view.getByRole("heading", {name: "Game Save", exact: true}).waitFor();
   const isFocused = locator => locator.evaluate(node => node === document.activeElement);
   const source = page.locator("#source-inspector");
   await click(page, "打开源码");
@@ -556,7 +569,7 @@ async function verifyFileDirectory(page) {
   assert.equal(await world.getAttribute("title"), "src/contracts/world.ts");
   await reverse.getByRole("heading", {name: "文件反查", exact: true}).waitFor();
   await reverse.getByText("已显示 2/2 条映射", {exact: true}).waitFor();
-  assert.equal(await reverse.locator('.reverse-card[data-kind="文件"]').count(), 1);
+  assert.equal(await reverse.locator('.graph-element-card[data-kind="File"]').count(), 1);
   assert.equal(await reverse.locator(".mapping-edge").count(), 2);
   assert.equal(await tabs.getByRole("tab").count(), count + 2);
   assert.equal(await reverse.getByRole("button", {name: "全开", exact: true}).getAttribute("aria-pressed"), "true");
@@ -613,7 +626,7 @@ async function verifyBrowseInstances(page) {
   await click(tree, "展开或收起 Working Copy");
   await click(tree, "Definition Editing");
   await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
-  await click(page, "聚焦所选节点");
+  await click(page, "关系调查");
   const stage = page.locator("#graph-stage");
   const canvas = stage.locator("#graph-canvas");
   const center = stage.getByRole("button", {name: /Definition Editing.*调查中心/});
@@ -896,7 +909,7 @@ async function verifyStructure(page) {
   await stage.evaluate(node => node.scrollTo(node.scrollWidth, node.scrollHeight));
   const view = await position();
   assert.ok(view[0] > 160 && view[1] > 240);
-  await page.getByRole("button", {name: "聚焦所选节点", exact: true}).click();
+  await page.getByRole("button", {name: "关系调查", exact: true}).click();
   await stage.getByRole("button", {name: /Project Registry.*调查中心/}).waitFor();
   assert.deepEqual(await position(), view);
   await page.getByRole("button", {name: "返回项目结构", exact: true}).click();
@@ -1036,7 +1049,7 @@ async function verifyEdits(page) {
   await click(tree, "展开或收起 Working Copy");
   await click(tree, "Definition Editing");
   await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
-  await click(page, "聚焦所选节点");
+  await click(page, "关系调查");
   const stable = await tree.getByRole("button", {name: "Working Copy", exact: true}).elementHandle();
   await click(page, "新增节点");
   await dialog.getByLabel("正式名", {exact: true}).waitFor();

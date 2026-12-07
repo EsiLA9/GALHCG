@@ -220,7 +220,6 @@
   transform: scale(var(--graph-zoom, 1)); transform-origin: top left;
 }
 .codegraph-canvas .graph-nodes { position: absolute; inset: 0; }
-.codegraph-canvas .graph-card { width: 220px; height: 96px; overflow: hidden; transform: none; text-align: left; }
 .codegraph-entry small { white-space: pre-line; }
 .codegraph-canvas .graph-card-head { align-items: baseline; margin-bottom: 0; }
 .codegraph-canvas .graph-card-name { min-width: 0; overflow-wrap: anywhere; }
@@ -229,6 +228,7 @@
 .codegraph-canvas .graph-element-card {
   width: max-content; max-width: var(--card-max-width, 280px); height: auto; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; overflow: visible; cursor: default;
+  transform: none;
 }
 .graph-element-card .graph-card-choice {
   min-width: 0; padding: 10px 12px; border: 0; border-radius: inherit; background: transparent; color: inherit;
@@ -413,13 +413,7 @@ button.codegraph-entry:hover { background: var(--mineral-wash); }
 .reverse-filters label { display: inline-flex; align-items: center; }
 .reverse-actions button[aria-pressed="true"] { background: var(--mineral-wash); color: var(--mineral); }
 .reverse-path, .reverse-status { margin: 3px 0; color: var(--muted); overflow-wrap: anywhere; font-size: 12px; }
-.reverse-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; background: #f6f9ff; }
-.reverse-world { display: flex; position: relative; width: max-content; min-width: 100%; gap: 40px; padding: 16px; }
-.reverse-column { display: flex; z-index: 1; flex: 0 0 192px; width: 192px; flex-direction: column; gap: 12px; }
-.reverse-card { padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); font-size: 12px; overflow-wrap: anywhere; }
-.reverse-card .graph-card-head { align-items: baseline; margin: 0; gap: 5px; }
-.reverse-card .graph-card-type { flex: none; }
-.reverse-card small { display: block; }
+.reverse-stage { position: relative; flex: 1 1 auto; min-height: 0; }
 .reverse-path-issue { color: #9e3838; }
 .reverse-details { flex: 0 1 auto; max-height: 34%; min-height: 0; overflow: auto; padding: 8px 14px; border-top: 1px solid var(--line); }
 .reverse-details h2 { margin: 0; font-size: 13px; }

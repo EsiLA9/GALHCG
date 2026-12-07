@@ -5,6 +5,7 @@ import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from project_preview.codegraph.projects import Projects
 from project_preview.codegraph.protocol import invoke
@@ -85,6 +86,38 @@ class CodeGraphUiTests(unittest.TestCase):
                 None, None, None, {"path": "ai/plan/task-0001-work.md", "view": "task", "id": "task-0001"},
             ],
         })
+
+    def test_hierarchy_paths_keep_full_chain_and_page_at_one_revision(self):
+        names = ["Top"] + [f"Level {index:02d}" for index in range(20)]
+        changes = [
+            {"op": "create", "name": name, "type": "Module" if index == 0 else "Concept",
+             "parent": names[index - 1] if index else None, "summary": name}
+            for index, name in enumerate(names)
+        ]
+        changes.append({"op": "create", "name": "Other target" * 8, "type": "Concept",
+                        "parent": names[-2], "summary": "Sibling"})
+        self.assertTrue(invoke(self.projects, "graph_edit", {
+            "project_id": "demo", "revision": 0, "changes": changes,
+        })["committed"])
+        arguments = {"project_id": "demo", "revision": 1, "names": [names[-1], changes[-1]["name"]]}
+
+        def read(**override):
+            return json.loads(self.request("/api/hierarchy-paths", {**arguments, **override})[1])
+
+        result = read()
+        self.assertEqual(result["targets"], arguments["names"])
+        self.assertEqual([node["name"] for node in result["nodes"]], names + arguments["names"][1:])
+        self.assertEqual(result["nodes"][-1]["parent"], names[-2])
+        first_only = read(names=arguments["names"][:1])
+        budget = len(json.dumps(first_only, ensure_ascii=False).encode("utf-8")) + 30
+        with patch("project_preview.codegraph.ui.MAX_OUTPUT_BYTES", budget):
+            first = read()
+        self.assertEqual(first["next_offset"], 1)
+        self.assertEqual(first["targets"], arguments["names"][:1])
+        self.assertEqual(read(offset=1)["targets"], arguments["names"][1:])
+        self.assertEqual(read(revision=0)["error"], "revision_conflict")
+        self.assertEqual(read(names=["Missing"])["error"], "name_not_found")
+        self.assertEqual(self.request("/api/hierarchy-paths", arguments, token="incorrect")[0], 403)
 
     def test_file_reverse_roles_ancestry_coverage_and_continuation(self):
         source = self.root / "pkg_%"

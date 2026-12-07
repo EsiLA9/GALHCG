@@ -1,84 +1,11 @@
-import {button, element} from "./graph-view.js";
+import {button, element, graphRenderer, pathScene} from "./graph-view.js";
 
 const roles = {
   contract: "契约", implementation: "实现", consumer: "使用方", test: "测试", documentation: "文档",
 };
 const allRoles = Object.keys(roles);
 const keyRoles = ["contract", "implementation"];
-const svg = "http://www.w3.org/2000/svg";
-const fileName = path => path.split("/").at(-1) || "项目根";
-
-function drawPaths(world, project, mappings, emptyPath) {
-  const levels = [[{key: "root", name: project, type: "项目"}]];
-  const nodes = new Set(["root"]);
-  const fileNodes = new Map();
-  const edges = new Map();
-  function connect(from, to, mapping = false) {
-    edges.set(JSON.stringify([from, to]), {from, to, mapping});
-  }
-  for (const row of mappings) {
-    const fileKey = "file:" + row.path;
-    fileNodes.set(fileKey, {key: fileKey, name: fileName(row.path), type: "文件", path: row.path, file: row.file});
-    let parent = "root";
-    row.nodes.forEach((node, index) => {
-      const key = "node:" + node.id;
-      if (!nodes.has(key)) {
-        (levels[index + 1] ??= []).push({...node, key});
-        nodes.add(key);
-      }
-      connect(parent, key);
-      parent = key;
-    });
-    connect(parent, fileKey, true);
-  }
-  if (emptyPath && !fileNodes.size) {
-    fileNodes.set(emptyPath, {key: emptyPath, name: fileName(emptyPath), type: "文件", path: emptyPath});
-  }
-  levels.push([...fileNodes.values()]);
-
-  const links = document.createElementNS(svg, "svg");
-  links.setAttribute("class", "graph-links");
-  links.setAttribute("aria-hidden", "true");
-  const cards = new Map();
-  const columns = levels.filter(items => items.length).map(items => {
-    const column = element("div", "reverse-column");
-    for (const item of items) {
-      const card = element("article", "reverse-card");
-      card.dataset.kind = item.type;
-      const heading = element("div", "graph-card-head");
-      heading.append(element("strong", "", item.name), element("small", "graph-card-type", item.type));
-      card.append(heading);
-      if (item.path) card.append(element("small", "reverse-path", item.path));
-      if (item.file?.message) card.append(element("small", "reverse-path-issue", item.file.message));
-      column.append(card);
-      cards.set(item.key, card);
-    }
-    return column;
-  });
-  world.replaceChildren(links, ...columns);
-
-  function lines() {
-    const paths = [];
-    for (const {from, to, mapping} of edges.values()) {
-      const a = cards.get(from);
-      const b = cards.get(to);
-      const x1 = a.offsetLeft + a.offsetWidth;
-      const y1 = a.offsetTop + a.offsetHeight / 2;
-      const x2 = b.offsetLeft;
-      const y2 = b.offsetTop + b.offsetHeight / 2;
-      const turn = (x1 + x2) / 2;
-      const edge = document.createElementNS(svg, "path");
-      edge.setAttribute("d", `M${x1} ${y1} C${turn} ${y1} ${turn} ${y2} ${x2} ${y2}`);
-      edge.setAttribute("class", mapping ? "mapping-edge" : "contains-edge");
-      paths.push(edge);
-    }
-    links.replaceChildren(...paths);
-  }
-  lines();
-  document.fonts?.ready.then(() => { if (links.isConnected) lines(); });
-}
-
-export function fileReverse({host, call, ref, saved, live}) {
+export function fileReverse({host, call, ref, saved, live, signal, locate, openFile}) {
   let selected = saved?.roles || (ref.kind === "file" ? allRoles : keyRoles);
   let inventory;
   let revision;
@@ -93,12 +20,22 @@ export function fileReverse({host, call, ref, saved, live}) {
   const status = element("p", "reverse-status");
   status.setAttribute("role", "status");
   const summary = element("p", "reverse-status");
-  const scroll = element("div", "reverse-scroll");
+  const scroll = element("div", "graph-stage reverse-stage");
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", "文件与图归属路径");
-  const world = element("div", "reverse-world");
-  scroll.append(world);
+  const canvas = element("div", "codegraph-canvas");
+  const layer = element("div", "codegraph-layer");
+  const nodes = element("div", "graph-nodes");
+  const edges = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  edges.setAttribute("class", "graph-links");
+  edges.setAttribute("aria-hidden", "true");
+  layer.append(edges, nodes);
+  canvas.append(layer);
+  scroll.append(canvas);
+  const renderer = graphRenderer(scroll, canvas, nodes, edges);
+  signal.addEventListener("abort", renderer.dispose, {once: true});
+  let firstFile = null;
   const details = element("div", "reverse-details");
   const key = button("关键", () => filter(keyRoles));
   const all = button("全开", () => filter(allRoles));
@@ -120,8 +57,8 @@ export function fileReverse({host, call, ref, saved, live}) {
     choices.append(label);
     return control;
   });
-  const root = button("查看项目根", () => { scroll.scrollLeft = 0; });
-  const files = button("定位文件", () => { scroll.scrollLeft = scroll.scrollWidth; });
+  const root = button("查看项目根", () => renderer.reveal("root"));
+  const files = button("定位文件", () => renderer.reveal(firstFile, true));
   actions.append(key, all, choices, root, files);
   header.append(title, scope, actions, summary, status, more, retry);
   host.append(header, scroll, details);
@@ -133,11 +70,15 @@ export function fileReverse({host, call, ref, saved, live}) {
   }
 
   function draw(data, initial) {
-    const left = scroll.scrollLeft;
-    const top = scroll.scrollTop;
-    drawPaths(world, data.project, records, ref.kind === "file" ? data.path : "");
-    scroll.scrollLeft = initial ? saved?.left ?? scroll.scrollWidth : left;
-    scroll.scrollTop = initial ? saved?.top ?? 0 : top;
+    const files = new Map(records.map(row => [row.path, row.file]));
+    if (ref.kind === "file" && !files.size) files.set(data.path, null);
+    firstFile = files.size ? "file:" + files.keys().next().value : null;
+    renderer.render(pathScene({projectId: ref.project, revision: data.revision, projectName: data.project,
+      paths: records, files, pick: locate, locate, openFile, selected: null}));
+    if (initial) {
+      if (saved) renderer.setViewport(saved.zoom ?? 1, saved.left, saved.top);
+      else renderer.reveal(firstFile);
+    }
     const heading = element("h2", "", "映射明细");
     const list = element("ul");
     for (const row of records) {
@@ -161,7 +102,7 @@ export function fileReverse({host, call, ref, saved, live}) {
     all.setAttribute("aria-pressed", String(selected.length === allRoles.length));
     more.hidden = retry.hidden = true;
     status.textContent = "正在反查文件映射…";
-    if (!append) world.style.visibility = details.style.visibility = "hidden";
+    if (!append) canvas.style.visibility = details.style.visibility = "hidden";
     try {
       const data = await call("file-reverse", {path: ref.path, kind: ref.kind, roles: selected,
         offset: append ? offset : 0, revision});
@@ -180,7 +121,7 @@ export function fileReverse({host, call, ref, saved, live}) {
       status.textContent = data.matched ? "已显示 " + records.length + "/" + data.matched + " 条映射" :
         data.total ? "没有符合所选角色的映射" : "暂无图映射";
       if (hidden) status.textContent += " · " + hidden + " 条被角色筛选隐藏";
-      world.style.visibility = details.style.visibility = "";
+      canvas.style.visibility = details.style.visibility = "";
       draw(data, initial);
       more.hidden = offset === null;
       if (append && !more.hidden) more.focus({preventScroll: true});
@@ -203,6 +144,6 @@ export function fileReverse({host, call, ref, saved, live}) {
         if (live()) scroll.scrollTo(saved.left, saved.top);
       }
     },
-    capture: () => ({roles: selected, left: scroll.scrollLeft, top: scroll.scrollTop, count: records.length}),
+    capture: () => ({roles: selected, zoom: renderer.zoom, left: scroll.scrollLeft, top: scroll.scrollTop, count: records.length}),
   };
 }
