@@ -1,8 +1,9 @@
 # 公共图场景与图要素卡片
 
 ID：task-0006
-状态：待验收
+状态：已完成
 提出日期：2026-12-07
+归档日期：2026-12-07
 
 ## 交付与施工入口
 
@@ -20,4 +21,6 @@ ID：task-0006
 
 公共卡片沿用 article、主操作按钮与独立控件区，按位置键更新已有 DOM。结构分支继续持有请求、展开与重试状态。刷新期间保留原画面，重绘采用同修订的分支数据。保留当前层级图的尺寸测量、列布局和 SVG 几何，作为 0007 的接入起点。
 
-Edge 浏览器回归通过，并在真实 GALHCG 图修订 4 用键盘展开到概念、打开映射源码并验证返回焦点。Python 测试 51 项通过、1 项跳过。后续在整体验收核对不同图之间的阅读感受。 [Initiative](../initiatives/unified-graph-reading/README.md) · [当前源码调查与共同合同](../initiatives/unified-graph-reading/design.md)
+Edge 浏览器回归通过，并在真实 GALHCG 图修订 4 用键盘展开到概念、打开映射源码并验证返回焦点。Python 测试 51 项通过、1 项跳过。后续在整体验收核对不同图之间的阅读感受。 [Initiative](../../initiatives/unified-graph-reading/README.md) · [当前源码调查与共同合同](../../initiatives/unified-graph-reading/design.md)
+
+公共卡片是五种正式视图共同的渲染入口。真实 GALHCG 和浏览器样本核对了键盘与源码回焦、位置身份和三种精度。施工提交为 fc1989b 与 11098ec。

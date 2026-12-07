@@ -1,13 +1,5 @@
 {
   "title": "统一图形阅读体系与搜索聚焦服务",
-  "state": "active",
-  "tasks": [
-    "task-0006",
-    "task-0007",
-    "task-0008",
-    "task-0009",
-    "task-0010",
-    "task-0011",
-    "task-0012"
-  ]
+  "state": "completed",
+  "tasks": []
 }
