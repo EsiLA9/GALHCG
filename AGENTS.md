@@ -1,8 +1,8 @@
 # GALHCG 项目任务文档约定
 
-任务入口为 `tasks/active.md`。任务流程见 [tasks/README.md](tasks/README.md)，新任务使用 `tasks/template.md`。默认读取当前索引与本轮选中的任务，按 [Agent 任务引导](tasks/agent-guide.md) 选择记录、方案、施工或验收入口。
+任务入口为工作目录或 [本地导航](tasks/active.md)。Agent 可用 `work_monitor(view="overview")` 读取当前工作，再按 ID 阅读本轮选中的 Initiative 或 Task。任务流程见 [tasks/README.md](tasks/README.md)，新任务使用 `tasks/template.md`，正文写入 `ai/plan/`。
 
-已完成或取消的任务移到 `tasks/archive/YYYY/` 并从当前索引移除。任务索引、正文与归档保存在本地。日常全项目检索排除 `tasks/archive/**`。历史结论需对照当前源码。
+已完成或取消的 Task 移到 `ai/archive/YYYY/` 前，先处理所有收录关系以及指向该 Task 的 Focus。工作资料默认保存在本地，经明确授权的 Initiative 与 Task 规格可以纳入 Git。日常全项目检索排除 `ai/archive/**` 和旧的 `tasks/archive/**`。历史结论需对照当前源码。按 [Agent 任务引导](tasks/agent-guide.md) 选择记录、方案、施工或验收入口。
 
 # GALHCG MCP 使用约定
 

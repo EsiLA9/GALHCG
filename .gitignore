@@ -12,6 +12,12 @@
 !/dev.cjs
 !/启动前端.cmd
 
+# Work Monitor reads .gitignore. Keep local work files untracked via .git/info/exclude.
+!/ai/
+/ai/*
+!/ai/initiatives/
+!/ai/plan/
+
 !/.galhcg/
 /.galhcg/*
 !/.galhcg/project.toml

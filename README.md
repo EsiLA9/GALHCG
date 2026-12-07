@@ -14,4 +14,8 @@ GALHCG 在本机共享工程语义图与源码入口。Coding Agent 通过 stdio
 
 日常编辑携带当前 `revision` 一次提交，删除等操作可以先预览。健康检查比较实际文件与已保存的复核基线，显式复核才写入新基线。 [查询与复核](docs/project-query.md)
 
-选择已登记项目后，通过「工作目录」打开 Initiative、Task 和公开 Focus 标签，也可用 MCP 的 `work_monitor` 查询。工作资料来自实际工作树，目前支持 AronaClicker 文件格式。 [工作查询合同](docs/tool-reference.md#查看项目当前工作)
+选择已登记项目后，通过「工作目录」打开 Initiative、Task 和公开 Focus 标签，也可用 MCP 的 `work_monitor` 查询。GALHCG 自身和 AronaClicker 都采用同一套工作文件格式。 [工作查询合同](docs/tool-reference.md#查看项目当前工作)
+
+在本地工作树启用时，把 `/ai/plan/**` 和 `/ai/initiatives/**` 加入 `git rev-parse --git-path info/exclude` 所指的文件。未跟踪的本地任务和 Focus 由 Git 忽略，Work Monitor 仍可读取。可显式纳入经批准共享的 Initiative 与 Task 规格。
+
+将 Task 写入 `ai/plan/task-0001-example.md` 这类文件，在第一个二级标题前单列正式状态，例如 `状态：待处理`。Initiative 使用 `ai/initiatives/<id>/initiative.json`（含 `title`、`state`、`tasks`）和同目录的 `README.md`。用 `ai/initiatives/focus.json` 的 `initiative`、`task` 声明公开选择，两项均为 `null` 时表示未选择。 [本地任务维护说明](tasks/README.md)
