@@ -226,23 +226,30 @@
 .codegraph-canvas .graph-card-name { min-width: 0; overflow-wrap: anywhere; }
 .codegraph-canvas .graph-card-type { flex: 0 0 auto; max-width: 42%; text-align: end; overflow-wrap: anywhere; }
 .codegraph-canvas .graph-card-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.codegraph-canvas .structure-card {
-  width: max-content; max-width: 280px; height: auto; min-height: 0;
+.codegraph-canvas .graph-element-card {
+  width: max-content; max-width: var(--card-max-width, 280px); height: auto; min-height: 0;
   display: grid; grid-template-columns: minmax(0, 1fr); padding: 0; overflow: visible; cursor: default;
 }
-.structure-card .structure-choice {
+.graph-element-card .graph-card-choice {
   min-width: 0; padding: 10px 12px; border: 0; border-radius: inherit; background: transparent; color: inherit;
   text-align: left; font: inherit; cursor: pointer;
 }
-.codegraph-canvas .structure-card :is(.graph-card-name, .graph-card-sub) {
+.codegraph-canvas .graph-element-card :is(.graph-card-name, .graph-card-sub) {
   display: block; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-line-clamp: unset;
 }
-.structure-card .structure-controls {
+.codegraph-canvas .graph-element-card[data-density="summary"] .graph-card-sub {
+  display: -webkit-box; overflow: hidden; -webkit-line-clamp: var(--card-summary-lines, 2);
+}
+.graph-element-card.graph-card-match .graph-card-name {
+  text-decoration: underline; text-decoration-color: var(--mineral);
+}
+.graph-element-card.graph-card-focus { outline: 1px solid var(--mineral); outline-offset: 2px; }
+.structure-card .graph-card-controls {
   position: absolute; width: max-content; max-width: 280px;
   display: flex; align-items: center; flex-wrap: wrap; gap: 3px 6px;
 }
-.structure-card [hidden] { display: none; }
-.structure-card .structure-feedback { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
+.codegraph-canvas .graph-element-card [hidden] { display: none; }
+.graph-element-card .graph-card-feedback { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 .codegraph-canvas #codegraph-arrow path { stroke: currentColor; }
 .codegraph-canvas .related-edge { stroke-dasharray: 2 4; }
 .codegraph-entry { display: grid; gap: 4px; width: 100%; margin: 3px 0; padding: 8px; border: 0; border-block-end: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--ink); text-align: left; overflow-wrap: anywhere; }

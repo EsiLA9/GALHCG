@@ -30,6 +30,83 @@ function cardText(host) {
   return {title, type, summary};
 }
 
+export function createGraphCard() {
+  let item;
+  const card = element("article", "graph-card graph-element-card");
+  const choice = button("", () => item.actions.open(), "graph-card-choice");
+  const text = cardText(choice);
+  const controls = element("div", "graph-card-controls");
+  const feedback = element("span", "graph-card-feedback");
+  feedback.setAttribute("role", "status");
+  controls.append(feedback);
+  card.append(choice, controls);
+  const buttons = new Map();
+
+  choice.addEventListener("keydown", event => {
+    if (event.key !== "ArrowLeft" || !item.state.expanded || !item.actions.collapse) return;
+    event.preventDefault();
+    item.actions.collapse();
+  });
+
+  function select(selected) {
+    card.classList.toggle("selected", selected);
+    if (selected) choice.setAttribute("aria-current", "true");
+    else choice.removeAttribute("aria-current");
+  }
+
+  return {
+    card, controls, select,
+    update(entry) {
+      item = entry;
+      const {key, resource, content, presentation, state, actions} = entry;
+      card.dataset.position = key;
+      card.dataset.name = resource.name || "";
+      card.dataset.kind = resource.kind;
+      if (resource.path) card.dataset.path = resource.path;
+      else delete card.dataset.path;
+      card.dataset.density = presentation.density;
+      card.style.setProperty("--card-max-width", presentation.maxWidth == null ? "" : `${presentation.maxWidth}px`);
+      card.style.setProperty("--card-summary-lines", presentation.summaryLines ?? "");
+      card.classList.toggle("file-node", resource.kind === "File");
+      card.classList.toggle("graph-card-match", Boolean(state.matched));
+      card.classList.toggle("graph-card-focus", Boolean(state.focused));
+      select(Boolean(state.selected));
+
+      text.title.textContent = content.title;
+      text.type.textContent = content.type;
+      text.summary.textContent = [content.summary, content.detail].filter(Boolean).join("\n");
+      text.summary.hidden = presentation.density === "compact" || !text.summary.textContent;
+      if (state.expanded == null) choice.removeAttribute("aria-expanded");
+      else choice.setAttribute("aria-expanded", String(state.expanded));
+
+      const previous = document.activeElement;
+      const focused = controls.contains(previous);
+      const current = new Set();
+      for (const action of actions.controls || []) {
+        current.add(action.key);
+        let control = buttons.get(action.key);
+        if (!control) {
+          control = button("", () => control.run());
+          buttons.set(action.key, control);
+          controls.insertBefore(control, feedback);
+        }
+        control.run = action.run;
+        control.textContent = action.label;
+        control.hidden = !action.visible;
+        control.disabled = Boolean(action.disabled);
+      }
+      for (const [key, control] of buttons) {
+        if (current.has(key)) continue;
+        control.remove();
+        buttons.delete(key);
+      }
+      feedback.textContent = state.feedback || "";
+      controls.hidden = !feedback.textContent && [...buttons.values()].every(control => control.hidden);
+      if (focused && (!previous.isConnected || previous.hidden || controls.hidden)) restoreFocus(choice);
+    },
+  };
+}
+
 const svg = "http://www.w3.org/2000/svg";
 export function workbenchIcon(path) {
   const art = document.createElementNS(svg, "svg");
@@ -511,6 +588,7 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
   const painted = new Map();
   let root = null;
   let entryIntent = 0;
+  let refreshJob = null;
 
   function branchFor(name) {
     if (!branches.has(name)) branches.set(name, {
@@ -529,93 +607,102 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     draw();
   }
 
-  function makeCard(item) {
-    const card = element("article", "graph-card structure-card");
-    const content = button("", () => void enterCard(card), "structure-choice");
-    const text = cardText(content);
-    content.addEventListener("keydown", event => {
-      if (!card.item.branch || event.key !== "ArrowLeft" || !card.item.branch.open) return;
-      event.preventDefault();
-      entryIntent++;
-      void setOpen(card.item, false);
-    });
-    const controls = element("div", "structure-controls");
-    const retry = button("重试", () => void retryBranch(card.item));
-    const children = button("更多子项", () => void loadBranch(card.item, "children"));
-    const files = button("更多源码", () => void loadBranch(card.item, "files"));
-    const more = button("更多顶层模块", () => void nextRoot());
-    const feedback = element("span", "structure-feedback");
-    feedback.setAttribute("role", "status");
-    controls.append(retry, children, files, more, feedback);
-    card.append(content, controls);
-    card.parts = {content, text, controls, retry, children, files, more, feedback};
-    cards.append(card);
-    return card;
+  function sceneElement(item, graphRevision) {
+    const {data, branch} = item;
+    const current = branch?.revision === graphRevision;
+    const empty = !item.root && current &&
+      !branch.children.length && !branch.files.length && branch.next.children == null && branch.next.files == null;
+    const state = {
+      selected: Boolean(!item.root && data.name && data.name === selected()),
+      expanded: branch && !empty ? branch.open : null,
+      feedback: branch?.open ? branch.error?.message || (branch.job != null ? "加载中…" :
+        item.root && !root.modules.length && root.next === null ? "暂无模块" : "") : "",
+    };
+    const actions = {open: () => void enterCard(item)};
+    if (branch) {
+      const control = (key, label, visible, run) => ({key, label, visible, run, disabled: branch.job != null});
+      actions.collapse = () => {
+        entryIntent++;
+        void setOpen(item, false);
+      };
+      actions.controls = [
+        control("retry", "重试", branch.open && branch.error, () => void retryBranch(item)),
+        control("children", "更多子项", !item.root && current && branch.open && branch.next.children != null,
+          () => void loadBranch(item, "children")),
+        control("files", "更多源码", !item.root && current && branch.open && branch.next.files != null,
+          () => void loadBranch(item, "files")),
+        control("roots", "更多顶层模块", item.root && branch.open && branch.next !== null, () => void nextRoot()),
+      ];
+    }
+    return {
+      key: item.key,
+      resource: item.root ? {kind: "Project", name: data.name} : data.path ? {kind: "File", path: data.path} :
+        {kind: data.type, name: data.name},
+      content: {title: data.name || data.path, type: item.root ? "项目" : data.path ? data.roles.join(" · ") : data.type,
+        summary: data.summary || data.note},
+      presentation: {density: "full"},
+      state, actions,
+    };
   }
 
   function paint(item) {
-    let card = painted.get(item.key);
-    if (!card) {
-      card = makeCard(item);
-      painted.set(item.key, card);
+    let view = painted.get(item.key);
+    if (!view) {
+      view = createGraphCard();
+      view.card.classList.add("structure-card");
+      painted.set(item.key, view);
+      cards.append(view.card);
     }
-    card.item = item;
-    const {content, text, controls, retry, children, files, more, feedback} = card.parts;
-    const focused = document.activeElement;
-    const {data, branch} = item;
-    card.dataset.name = data.name || "";
-    if (data.path) card.dataset.path = data.path;
-    card.classList.toggle("file-node", Boolean(data.path));
-    card.classList.toggle("selected", Boolean(!item.root && data.name && data.name === selected()));
-    text.title.textContent = data.name || data.path;
-    text.type.textContent = item.root ? "项目" : data.path ? data.roles.join(" · ") : data.type;
-    text.summary.textContent = data.summary || data.note || "";
-    const empty = !item.root && branch && branch.revision === revision() &&
-      !branch.children.length && !branch.files.length && branch.next.children == null && branch.next.files == null;
-    if (branch && !empty) content.setAttribute("aria-expanded", String(branch.open));
-    else content.removeAttribute("aria-expanded");
-    retry.hidden = !branch?.open || !branch.error;
-    children.hidden = item.root || !branch?.open || branch.next.children == null;
-    files.hidden = item.root || !branch?.open || branch.next.files == null;
-    more.hidden = !item.root || !branch.open || branch.next === null;
-    for (const control of [retry, children, files, more]) control.disabled = Boolean(branch?.job);
-    feedback.textContent = branch?.open ? branch.error?.message || (branch.job ? "加载中…" :
-      item.root && !root.modules.length && root.next === null ? "暂无模块" : "") : "";
-    controls.hidden = [retry, children, files, more].every(control => control.hidden) && !feedback.textContent;
-    if ([retry, children, files, more].includes(focused) && focused.hidden) restoreFocus(content);
+    view.item = item;
+    view.update(item.element);
+    const {card, controls} = view;
     item.card = card;
+    item.controls = controls;
     item.width = card.offsetWidth;
     item.height = card.offsetHeight;
   }
 
-  function nodeItem(data, seen, siblings, owner = null) {
-    if (data.path) return {data, key: JSON.stringify([owner, data.path]), children: []};
+  function nodeItem(data, scene, seen, siblings, owner = null) {
+    if (data.path) return {data, key: JSON.stringify(["file", owner, data.path]), children: []};
     if (seen.has(data.name)) return null;
     seen.add(data.name);
     const branch = branchFor(data.name);
-    return {data, branch, siblings, key: "node:" + data.name, children: branch.open
-      ? [...branch.children.map(child => nodeItem(child, seen, branch.children)).filter(Boolean),
-         ...branch.files.map(file => nodeItem(file, seen, null, data.name))] : []};
+    return {data, branch, siblings, key: "node:" + data.name, children: branch.open && branch.revision === scene.revision
+      ? [...branch.children.map(child => nodeItem(child, scene, seen, branch.children)).filter(Boolean),
+         ...branch.files.map(file => nodeItem(file, scene, seen, null, data.name))] : []};
   }
 
   function draw() {
-    if (!root || !visible()) return;
+    if (!root || refreshJob?.owner === root || !visible()) return;
     retainViewport();
+    const scene = {projectId: root.data.project_id, revision: root.data.revision, elements: [], edges: new Map(),
+      layout: {organization: "hierarchical"}};
     const seen = new Set();
     const tree = {data: root.data, branch: root, root: true, key: "root",
-      children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, seen, root.modules)).filter(Boolean) : []};
+      children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, scene, seen, root.modules)).filter(Boolean) : []};
+    function describe(item) {
+      item.element = sceneElement(item, scene.revision);
+      scene.elements.push(item);
+      for (const child of item.children) {
+        scene.edges.set(child.key, {from: item.key, to: child.key, kind: child.data.path ? "mapping" : "contains"});
+        describe(child);
+      }
+    }
+    describe(tree);
     const widths = [];
-    const wanted = new Set();
     function measure(item, depth) {
-      wanted.add(item.key);
-      paint(item);
       widths[depth] = Math.max(widths[depth] || 0, item.width);
       item.children.forEach(child => measure(child, depth + 1));
     }
+    cards.dataset.graphProject = scene.projectId;
+    cards.dataset.graphRevision = scene.revision;
+    cards.dataset.graphLayout = scene.layout.organization;
+    for (const item of scene.elements) paint(item);
     measure(tree, 0);
-    for (const [key, card] of painted) {
+    const wanted = new Set(scene.elements.map(item => item.key));
+    for (const [key, view] of painted) {
       if (!wanted.has(key)) {
-        card.remove();
+        view.card.remove();
         painted.delete(key);
       }
     }
@@ -624,10 +711,10 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     const paths = [];
     const columnBottoms = [];
     let right = columns.at(-1) - 20;
-    function line(d, mapping) {
+    function line(d, kind) {
       const edge = document.createElementNS(svg, "path");
       edge.setAttribute("d", d);
-      edge.setAttribute("class", mapping ? "mapping-edge" : "contains-edge");
+      edge.setAttribute("class", kind + "-edge");
       paths.push(edge);
     }
     function placeGroup(items, depth, start) {
@@ -647,12 +734,12 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
           placeGroup(item.children, next, item.y - item.children[0].height / 2);
           const x = childX - 22;
           line(`M${columns[depth] + item.width} ${item.y} H${x} V${item.children.at(-1).y}`,
-               item.children.every(child => child.data.path));
+               item.children.every(child => scene.edges.get(child.key).kind === "mapping") ? "mapping" : "contains");
           for (const child of item.children) {
-            line(`M${x} ${child.y} H${childX}`, Boolean(child.data.path));
+            line(`M${x} ${child.y} H${childX}`, scene.edges.get(child.key).kind);
           }
         }
-        const {controls} = item.card.parts;
+        const {controls} = item;
         if (!controls.hidden) {
           const controlTop = Math.max(item.top, columnBottoms[next] ?? 20);
           controls.style.left = (childX - columns[depth] - item.card.clientLeft) + "px";
@@ -668,14 +755,14 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     canvas.style.setProperty("--graph-height", (Math.max(...columnBottoms) + 16) + "px");
   }
 
-  async function enterCard(card) {
+  async function enterCard(entry) {
     const intent = ++entryIntent;
-    const entry = card.item;
     if (entry.data.path) return showFile(entry.data.path);
     if (entry.root) return setOpen(entry, true);
+    const view = painted.get(entry.key);
     const result = await select(entry.data.name);
-    if (!result || intent !== entryIntent || painted.get(entry.key) !== card || !visible()) return;
-    const item = card.item;
+    if (!result || intent !== entryIntent || painted.get(entry.key) !== view || !visible()) return;
+    const item = view.item;
     for (const {name} of item.siblings) {
       const peer = branches.get(name);
       if (peer && peer !== item.branch) peer.open = false;
@@ -765,6 +852,7 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
   async function refresh(changes = []) {
     const owner = root;
     if (!owner) return;
+    const job = refreshJob = {owner};
     for (const change of changes) {
       const branch = branches.get(change.name);
       if (branch && change.op === "rename") {
@@ -782,7 +870,7 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     }
     try {
       const data = await collect("project", {}, "modules", owner.modules.length);
-      if (!data || root !== owner || data.revision < revision()) return;
+      if (!data || root !== owner || refreshJob !== job || data.revision < revision()) return;
       useRevision(data);
       publishRoots(data);
       const activeItems = [];
@@ -797,8 +885,12 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
       data.modules.forEach(entry => gather({...entry, type: "Module"}));
       await Promise.all(activeItems.map(item => loadBranch(item)));
     } catch (error) {
-      if (root === owner) {
+      if (root === owner && refreshJob === job) {
         owner.error = error;
+      }
+    } finally {
+      if (refreshJob === job) {
+        refreshJob = null;
         draw();
       }
     }
@@ -806,8 +898,11 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
 
   document.fonts?.addEventListener("loadingdone", draw);
   function clearPaint() {
-    for (const card of painted.values()) card.remove();
+    for (const {card} of painted.values()) card.remove();
     painted.clear();
+    delete cards.dataset.graphProject;
+    delete cards.dataset.graphRevision;
+    delete cards.dataset.graphLayout;
     edges.replaceChildren();
   }
   return {
@@ -845,10 +940,11 @@ function structureGraph({canvas, cards, edges, call, select, showFile, revision,
     },
     title: () => root?.data.name,
     mark(name) {
-      for (const card of painted.values()) {
-        card.classList.toggle("selected", Boolean(!card.item.root && name && card.dataset.name === name));
+      for (const view of painted.values()) {
+        const {resource} = view.item.element;
+        view.select(Boolean(name && resource.kind !== "Project" && resource.name === name));
       }
     },
-    reset() { root = null; branches.clear(); painted.clear(); },
+    reset() { root = null; refreshJob = null; branches.clear(); clearPaint(); },
   };
 }

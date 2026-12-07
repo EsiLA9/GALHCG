@@ -779,7 +779,7 @@ async function verifyBrowseInstances(page) {
 async function verifyStructure(page) {
   const stage = page.locator("#graph-stage");
   const box = name => stage.locator(`.structure-card[data-name=${JSON.stringify(name)}]`);
-  const choice = name => box(name).locator(".structure-choice");
+  const choice = name => box(name).locator(".graph-card-choice");
   const geometry = name => box(name).evaluate(node =>
     ({x: node.offsetLeft, y: node.offsetTop, width: node.offsetWidth, height: node.offsetHeight}));
   const go = id => page.locator("#project-select").selectOption(id);
@@ -843,18 +843,48 @@ async function verifyStructure(page) {
 
   const shared = stage.locator('.structure-card[data-path="src/project_preview/codegraph/store.py"]');
   await shared.waitFor();
+  const firstPlacement = await shared.getAttribute("data-position");
+  assert.equal(await shared.getAttribute("data-kind"), "File");
   await choice("SQLite Store").click();
   await box(longName).waitFor({state: "detached"});
   await shared.waitFor();
   assert.equal(await shared.count(), 1);
-  await shared.locator(".structure-choice").click();
+  assert.notEqual(await shared.getAttribute("data-position"), firstPlacement);
+  await shared.locator(".graph-card-choice").click();
   await page.locator("#source-inspector").waitFor();
   assert.equal(await page.locator('#source-form input[name="path"]').inputValue(), "src/project_preview/codegraph/store.py");
   const source = page.locator("#source-inspector");
   await source.getByRole("button", {name: "返回检查器", exact: true}).click();
-  assert.equal(await shared.locator(".structure-choice").evaluate(node => node === document.activeElement), true);
+  assert.equal(await shared.locator(".graph-card-choice").evaluate(node => node === document.activeElement), true);
   await choice("Project Registry").click();
   await box(longName).waitFor();
+  assert.equal(await box(longName).getAttribute("data-density"), "full");
+  assert.deepEqual(await stage.locator("#graph-nodes").evaluate(node =>
+    [node.dataset.graphProject, node.dataset.graphRevision]), ["galhcg", "2"]);
+  assert.deepEqual(await page.evaluate(async () => {
+    const {createGraphCard} = await import("/assets/graph-view.js");
+    const view = createGraphCard();
+    const existing = document.querySelector("#graph-nodes");
+    existing.append(view.card);
+    const item = {
+      key: "test-placement", resource: {kind: "Concept", name: "Test"},
+      content: {title: "Test", type: "Concept", summary: "One long line", detail: "Match"},
+      state: {selected: true, matched: true, focused: true}, actions: {open() {}},
+      presentation: {density: "compact"},
+    };
+    const primary = view.card.querySelector(".graph-card-choice");
+    const text = view.card.querySelector(".graph-card-sub");
+    try {
+      view.update(item);
+      const collapsed = getComputedStyle(text).display === "none";
+      view.update({...item, presentation: {density: "summary", maxWidth: 210, summaryLines: 1}});
+      return [collapsed, getComputedStyle(text).webkitLineClamp, getComputedStyle(view.card).maxWidth,
+        primary === view.card.querySelector(".graph-card-choice"), primary.getAttribute("aria-current"),
+        view.card.classList.contains("graph-card-match"), view.card.classList.contains("graph-card-focus")];
+    } finally {
+      view.card.remove();
+    }
+  }), [true, "1", "210px", true, "true", true, true]);
 
   const long = await geometry(longName);
   assert.ok(long.width <= 280 && long.height > (await geometry("Project Registry")).height);
