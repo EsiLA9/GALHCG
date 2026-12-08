@@ -214,7 +214,7 @@ class HealthArgs(Closed):
 
 class WorkArgs(Closed):
     project_id: ProjectId
-    view: Literal["overview", "initiative", "task", "diagnostics"] = "overview"
+    view: Literal["overview", "initiative", "task", "diagnostics", "archive", "archive_task"] = "overview"
     id: PathValue = None
     offset: Offset = 0
     limit: Limit = 30
@@ -240,7 +240,7 @@ TOOLS = {
     "graph_read": (ReadArgs, "Read current files, locate a literal symbol, list a directory or read a batch.", graph_read),
     "graph_edit": (EditArgs, "Apply one graph batch at the current revision or preview its effects.", edit),
     "graph_health": (HealthArgs, "Read a short attention overview or run a targeted graph health check.", graph_health),
-    "work_monitor": (WorkArgs, "Read live Initiative and Task files, public Focus, or diagnostics by project ID. "
+    "work_monitor": (WorkArgs, "Read Initiative and Task files, public Focus, diagnostics, or the opt-in task archive by project ID. "
                      "Use overview first, then initiative or task with a formal ID.", work_monitor),
 }
 

@@ -27,8 +27,8 @@ def _signature(stream: BinaryIO) -> tuple[int, ...]:
 
 
 @contextmanager
-def checked_open(files: ProjectFiles, path: str):
-    relative, absolute = resolve_path(files, path)
+def checked_open(files: ProjectFiles, path: str, *, use_gitignore: bool = True):
+    relative, absolute = resolve_path(files, path, use_gitignore=use_gitignore)
     before = capture_file_signature(absolute)
     if before is None:
         raise CodeGraphError("file_changed", "文件在打开前发生变化。")
@@ -43,7 +43,7 @@ def checked_open(files: ProjectFiles, path: str):
                 yield relative, stream, before
             finally:
                 try:
-                    _, current = resolve_path(files, relative)
+                    _, current = resolve_path(files, relative, use_gitignore=use_gitignore)
                 except CodeGraphError as exc:
                     raise CodeGraphError("file_changed", "文件路径在读取时发生变化。") from exc
                 if _signature(stream) != opened or capture_file_signature(current) != before:

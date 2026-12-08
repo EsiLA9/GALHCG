@@ -64,14 +64,14 @@ class ProjectPaths:
     ) -> tuple[str, Path]:
         return resolve_path(self.files(project_id, connection), path, directory=directory)
 
-def resolve_path(files: ProjectFiles, path: str, *, directory: bool = False) -> tuple[str, Path]:
+def resolve_path(files: ProjectFiles, path: str, *, directory: bool = False, use_gitignore: bool = True) -> tuple[str, Path]:
     try:
         relative, absolute = files._path_for(path, allow_root=directory)
         mode = absolute.lstat().st_mode
         expected = stat.S_ISDIR if directory else stat.S_ISREG
         if not expected(mode):
             raise CodeGraphError("path_type", "路径的文件类型与操作不符。")
-        if files._is_ignored(relative, is_dir=directory):
+        if files._is_ignored(relative, is_dir=directory, use_gitignore=use_gitignore):
             raise CodeGraphError("path_excluded", "路径已被项目忽略规则排除。")
         return relative, absolute
     except ToolFailure as exc:

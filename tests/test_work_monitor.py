@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from stat import S_IFLNK
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from project_preview.codegraph.projects import Projects
 from project_preview.codegraph.protocol import invoke
@@ -37,6 +39,76 @@ class WorkMonitorTests(unittest.TestCase):
 
     def read(self, **args):
         return invoke(self.projects, "work_monitor", {"project_id": "demo", **args})
+
+
+    def pack(self, entries, filename="history.zip"):
+        path = self.root / "ai/archive" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with ZipFile(path, "w", ZIP_DEFLATED) as archive:
+            for name, body in entries:
+                archive.writestr(name, body)
+        return path
+
+    def test_archive_is_opt_in_and_reads_only_task_entries(self):
+        self.manifest("alpha", [])
+        self.manifest("beta", [])
+        self.focus()
+        self.write(".gitignore", "/ai/archive/**\n")
+        active = self.read()
+        first_body = "# Archive task\n状态：已完成\n" + "长" * 7000
+        items = [
+            ("ai/plan/task-0100-old.md", first_body),
+            ("ai/plan/group/task-0120-subdir.md", "# Another\n状态：已取消\n"),
+            ("ai/notes/task-0900-not-work.md", "not a task"),
+            ("ai/notes/guide.md", "general archive"),
+            ("task-membership.json", json.dumps({"task-0100": ["alpha", "beta"]})),
+        ]
+        self.pack(items)
+        self.assertEqual(self.read()["snapshot"], active["snapshot"])
+        listing = self.read(view="archive", limit=1)
+        self.assertTrue(listing["ok"], listing)
+        self.assertEqual(listing["archive_path"], "ai/archive/history.zip")
+        self.assertEqual(listing["tasks"][0]["initiatives"], ["alpha", "beta"])
+        later = self.read(view="archive", snapshot=listing["snapshot"], offset=listing["next_offset"])
+        self.assertEqual([task["id"] for task in later["tasks"]], ["task-0120"])
+        detail = self.read(view="archive_task", id="task-0100")
+        self.assertEqual(detail["item"]["title"], "Archive task")
+        self.assertEqual(detail["item"]["state"], "已完成")
+        tail = self.read(view="archive_task", id="task-0100", snapshot=detail["snapshot"], offset=detail["next_offset"])
+        self.assertEqual(detail["body"] + tail["body"], first_body)
+        self.pack([("ai/archive/2026/task-0220-dedicated.md", "# Dedicated\n状态：已取消\n")], "tasks.zip")
+        self.assertEqual(self.read(view="archive", snapshot=listing["snapshot"])["error"], "snapshot_changed")
+        dedicated = self.read(view="archive")
+        self.assertEqual(dedicated["archive_path"], "ai/archive/tasks.zip")
+        self.assertEqual([item["id"] for item in dedicated["tasks"]], ["task-0220"])
+        self.assertEqual(self.read()["snapshot"], active["snapshot"])
+
+    def test_archive_diagnostics_and_project_excludes(self):
+        self.manifest("alpha", [])
+        link = ZipInfo("ai/plan/task-0102-link.md")
+        link.create_system = 3
+        link.external_attr = (S_IFLNK | 0o777) << 16
+        pack = self.pack([
+            ("ai/plan/task-0100-real.md", "# One"),
+            ("ai/plan/group/task-0100-other.md", "# Duplicate"),
+            ("../../task-0101-escape.md", "out"),
+            (link, "outside"),
+            ("ai/plan/task-0103-overlarge.md", "a" * (8 * 1024 * 1024 + 1)),
+            ("task-membership.json", "{wrong}"),
+        ], "tasks.zip")
+        listing = self.read(view="archive")
+        self.assertEqual({issue["code"] for issue in listing["diagnostics"]}, {
+            "archive_entry_path", "archive_entry_type", "archive_membership_invalid",
+            "archive_task_duplicate", "archive_entry_large",
+        })
+        self.assertEqual(self.read(view="archive_task", id="task-0100")["error"], "ambiguous_task")
+        self.assertEqual(self.read(view="archive_task", id="task-0103")["error"], "archive_entry_large")
+        self.projects.update("demo", excludes=["ai/archive/tasks.zip"])
+        self.assertEqual(self.read(view="archive")["error"], "path_excluded")
+        self.projects.update("demo", excludes=[])
+        pack.write_bytes(b"not a zip")
+        self.assertEqual(self.read(view="archive")["error"], "archive_invalid")
+        self.assertTrue(self.read()["ok"])
 
     def test_live_move_order_ended_focus_and_paged_body_without_graph_write(self):
         self.manifest("empty", [])

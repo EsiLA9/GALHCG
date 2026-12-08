@@ -243,7 +243,7 @@ class ProjectFiles:
         checked = spec.check_file(candidate)
         return checked.include
 
-    def _is_ignored(self, relative: str, *, is_dir: bool) -> bool:
+    def _is_ignored(self, relative: str, *, is_dir: bool, use_gitignore: bool = True) -> bool:
         if not relative:
             return False
         parts = relative.split("/")
@@ -256,10 +256,11 @@ class ProjectFiles:
             for base in inherited:
                 base_relative = base.relative_to(self.root).as_posix()
                 match_path = current if base == self.root else current.removeprefix(f"{base_relative}/")
-                rules = self._load_ignore_rules(base)
-                matched = self._matched(rules.spec, match_path, component_is_dir)
-                if matched is not None:
-                    state = matched
+                if use_gitignore:
+                    rules = self._load_ignore_rules(base)
+                    matched = self._matched(rules.spec, match_path, component_is_dir)
+                    if matched is not None:
+                        state = matched
                 if base == self.root:
                     matched = self._matched(self._default_excludes, current, component_is_dir)
                     if matched:

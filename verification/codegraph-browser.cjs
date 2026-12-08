@@ -12,6 +12,7 @@ async function verify(page) {
   if (process.env.CODEGRAPH_BROWSER_DB) {
     if (process.env.CODEGRAPH_WORK_ROOT) await verifyWorkMonitor(page);
     await verifyWorkNavigation(page);
+    await verifyWorkArchive(page);
     await verifyWorkbench(page);
     await verifyFileDirectory(page);
     await page.reload();
@@ -180,6 +181,64 @@ async function verifyWorkMonitor(page) {
   await reader.getByText("未发现读取问题。").waitFor();
   await page.reload();
   console.log("Verified the Work Monitor in Edge with the actual Initiative, Task, Focus, and project switches.");
+}
+
+async function verifyWorkArchive(page) {
+  const project = page.locator("#project-select");
+  const tree = page.locator("#work-tree");
+  const reader = page.locator("#work-center");
+  const archive = tree.getByRole("group", {name: "归档展示"});
+  const mode = name => archive.getByRole("button", {name, exact: true});
+  const pick = position => tree.locator(`[data-work-position="${position}"]`);
+  const alpha = tree.getByRole("button", {name: "展开或收起 alpha"});
+  const beta = tree.getByRole("button", {name: "展开或收起 beta"});
+  const tab = page.getByRole("tab", {name: "Work Sample · task-0020", exact: true});
+  await page.reload();
+  await project.selectOption("work-sample");
+  await page.locator("#nav-work").click();
+  await alpha.waitFor();
+  assert.equal(await mode("不显示").getAttribute("aria-pressed"), "true");
+  await alpha.click();
+  await pick("task::task-0100").click();
+  await reader.getByText(/task-0100 . ai\/plan\//).waitFor();
+  assert.equal(await pick("archive_task:alpha:task-0020").count(), 0);
+  await mode("仅组内").click();
+  await pick("archive_task:alpha:task-0020").waitFor();
+  await reader.getByText(/task-0100 . ai\/plan\//).waitFor();
+  assert.equal(await alpha.getAttribute("aria-expanded"), "true");
+  assert.equal(await tree.getByText("其他归档任务", {exact: true}).count(), 0);
+  await beta.click();
+  await pick("archive_task:alpha:task-0020").click();
+  await reader.getByRole("heading", {name: "双组历史正文", exact: true}).waitFor();
+  await reader.getByRole("button", {name: "归档中的现行笔记", exact: true}).waitFor();
+  await pick("archive_task:beta:task-0020").click();
+  assert.equal(await tab.count(), 1);
+  assert.equal(await beta.getAttribute("aria-expanded"), "true");
+  assert.equal(await pick("archive_task:beta:task-0020").getAttribute("aria-current"), "true");
+  await mode("全部").click();
+  const unowned = tree.getByRole("button", {name: "展开或收起 其他归档任务"});
+  assert.equal(await unowned.getAttribute("aria-expanded"), "false");
+  await unowned.click();
+  await pick("archive_task::task-0021").click();
+  await reader.getByRole("heading", {name: "自由历史正文", exact: true}).waitFor();
+  await mode("不显示").click();
+  assert.equal(await pick("archive_task::task-0021").count(), 0);
+  await reader.getByRole("heading", {name: "自由历史正文", exact: true}).waitFor();
+  await reader.getByRole("button", {name: "在工作目录定位"}).click();
+  await pick("archive_task::task-0021").waitFor();
+  assert.equal(await alpha.getAttribute("aria-expanded"), "true");
+  assert.equal(await beta.getAttribute("aria-expanded"), "true");
+  if (process.env.CODEGRAPH_ARCHIVE_SAMPLE) {
+    await project.selectOption("aronaclicker");
+    assert.equal(await mode("不显示").getAttribute("aria-pressed"), "true");
+    await mode("全部").click();
+    await unowned.click();
+    const id = process.env.CODEGRAPH_ARCHIVE_SAMPLE;
+    await pick(`archive_task::${id}`).click();
+    await reader.locator(".work-meta").filter({hasText: id + " · ai/archive/history.zip"}).waitFor();
+  }
+  await page.reload();
+  console.log("Verified archive visibility, retained expansion, one history tab per task, and archive body reading.");
 }
 
 async function verifyDirectoryRows(page) {

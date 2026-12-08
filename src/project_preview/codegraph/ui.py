@@ -6,14 +6,14 @@ from typing import Annotated
 
 from pydantic import Field, ValidationError
 
-from ..work_monitor import INITIATIVE_ID, PLAN, TASK_FILE, TASK_ID, WorkScan
+from ..work_monitor import INITIATIVE_ID, PLAN, TASK_FILE, TASK_ID, WorkScan, archive_task_id
 from ..filesystem import ToolFailure
 from . import nodes
 from .inspect import _conflict
 from ..ui_server import local_handler, serve_handler
 from .file_reverse import reverse_files
 from .projects import Projects
-from .paths import ProjectPaths, _path_error, resolve_path
+from .paths import ProjectPaths, _path_error, resolve_path, stored_file_path
 from .protocol import Closed, Limit, Name, Offset, PathValue, ProjectId, invoke
 from .query import MAX_OUTPUT_BYTES, json_size, page
 from .store import CodeGraphError
@@ -87,6 +87,7 @@ class WorkReference(Closed):
 class WorkLinksArgs(Closed):
     project_id: ProjectId
     path: PathValue
+    archived: bool = False
     references: Annotated[list[WorkReference], Field(max_length=16)]
 
 
@@ -94,7 +95,12 @@ def work_links(projects: Projects, body: dict) -> dict:
     try:
         args = WorkLinksArgs.model_validate(body)
         files = ProjectPaths(projects).files(args.project_id)
-        source, _ = resolve_path(files, args.path)
+        if args.archived:
+            source = stored_file_path(args.path)
+            if archive_task_id(source) is None:
+                raise CodeGraphError("invalid_input", "归档链接需要正式 Task 的包内路径。")
+        else:
+            source, _ = resolve_path(files, args.path)
     except ValidationError:
         return {"ok": False, "error": "invalid_input", "message": "工作正文链接查询参数不合法。"}
     except CodeGraphError as exc:

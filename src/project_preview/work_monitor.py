@@ -6,12 +6,16 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zlib import error as DecompressionError
 
-from .codegraph.paths import ProjectPaths, _path_error, resolve_path
+from .codegraph.paths import ProjectPaths, _path_error, resolve_path, stored_file_path
 from .codegraph.query import MAX_OUTPUT_BYTES, json_size, page
 from .codegraph.source_read import MAX_FILE_BYTES, checked_open
 from .codegraph.store import CodeGraphError
@@ -247,6 +251,8 @@ class WorkScan:
 
 def work_monitor(projects, *, project_id: str, view="overview", id=None, offset=0, limit=30, snapshot=None):
     """Scan on demand. A snapshot token guards continuation against worktree changes."""
+    if view in {"archive", "archive_task"}:
+        return work_archive(projects, project_id, view, id, offset, limit, snapshot)
     detail = view in {"initiative", "task"}
     pattern = INITIATIVE_ID if view == "initiative" else TASK_ID
     if (detail and (id is None or not pattern.fullmatch(id))) or (not detail and id is not None):
@@ -329,3 +335,158 @@ def work_monitor(projects, *, project_id: str, view="overview", id=None, offset=
         return response
     except CodeGraphError as exc:
         return {"ok": False, "error": exc.code, "message": str(exc)}
+
+
+TASK_ARCHIVES = ("ai/archive/tasks.zip", "ai/archive/history.zip")
+ARCHIVE_MEMBERSHIP = "task-membership.json"
+MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 4096
+MAX_ARCHIVE_OWNERS = 32
+
+
+@contextmanager
+def open_task_archive(files):
+    for path in TASK_ARCHIVES:
+        # These two exact inputs are intentionally ignored by Git in archive-producing projects.
+        # The registered project's explicit excludes and checked_open's file checks still apply.
+        try:
+            resolve_path(files, path, use_gitignore=False)
+        except CodeGraphError as exc:
+            if exc.code == "path_missing":
+                continue
+            raise
+        with checked_open(files, path, use_gitignore=False) as (_, stream, signature):
+            if signature[2] > MAX_ARCHIVE_BYTES:
+                raise CodeGraphError("archive_limit", "任务归档包超过读取上限。")
+            with ZipFile(stream) as archive:
+                if len(archive.infolist()) > MAX_ARCHIVE_ENTRIES:
+                    raise CodeGraphError("archive_limit", "任务归档的条目过多。")
+                yield path, signature, archive
+        return
+    yield None, None, None
+
+
+def archive_text(archive, entry, limit):
+    if entry.file_size > limit:
+        raise CodeGraphError("archive_entry_large", "归档条目超过读取上限。")
+    with archive.open(entry) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise CodeGraphError("archive_entry_large", "归档条目超过读取上限。")
+    if b"\x00" in raw:
+        raise CodeGraphError("invalid_encoding", "归档条目必须是 UTF-8 文本。")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise CodeGraphError("invalid_encoding", "归档条目必须是 UTF-8 文本。") from exc
+
+
+def archive_task_id(path):
+    parts = path.split("/")
+    if (parts[:2] == ["ai", "plan"] or
+            (parts[:2] == ["ai", "archive"] and len(parts) == 4 and re.fullmatch(r"[0-9]{4}", parts[2]))):
+        match = TASK_FILE.fullmatch(parts[-1])
+        if match:
+            return match[1]
+    return None
+
+
+def archive_index(archive):
+    entries = defaultdict(list)
+    diagnostics = []
+    metadata = []
+    for entry in archive.infolist() if archive else ():
+        name = entry.orig_filename
+        try:
+            stored_file_path(name.removesuffix("/"))
+        except CodeGraphError:
+            diagnostics.append({"code": "archive_entry_path", "path": name[:180], "message": "已跳过非规范归档路径。"})
+            continue
+        if entry.is_dir():
+            continue
+        task = archive_task_id(name)
+        if not task and name != ARCHIVE_MEMBERSHIP:
+            continue
+        file_type = stat.S_IFMT(entry.external_attr >> 16)
+        if (file_type not in {0, stat.S_IFREG} or entry.flag_bits & 1
+                or entry.compress_type not in {ZIP_STORED, ZIP_DEFLATED}):
+            diagnostics.append({"code": "archive_entry_type", "path": name[:180], "message": "已跳过不支持的归档条目。"})
+        elif name == ARCHIVE_MEMBERSHIP:
+            metadata.append(entry)
+        else:
+            entries[task].append(entry)
+
+    memberships = {}
+    if metadata:
+        try:
+            if len(metadata) != 1:
+                raise ValueError
+            data = json.loads(archive_text(archive, metadata[0], 512 * 1024))
+            if not isinstance(data, dict):
+                raise ValueError
+            for task, owners in data.items():
+                if (not TASK_ID.fullmatch(task) or not isinstance(owners, list)
+                        or len(owners) > MAX_ARCHIVE_OWNERS
+                        or any(not isinstance(owner, str) or len(owner) > 120 or
+                               not INITIATIVE_ID.fullmatch(owner) or owner == "temp" for owner in owners)):
+                    raise ValueError
+            memberships = {task: sorted(set(owners)) for task, owners in data.items()}
+        except (ValueError, RecursionError, BadZipFile, RuntimeError, EOFError, DecompressionError):
+            diagnostics.append({"code": "archive_membership_invalid", "path": ARCHIVE_MEMBERSHIP,
+                                "message": "无法读取归档中的历史归属。"})
+    duplicates = {task for task, copies in entries.items() if len(copies) != 1}
+    for task in sorted(duplicates):
+        diagnostics.append({"code": "archive_task_duplicate", "path": task, "message": "归档 Task 编号重复。"})
+    for task, copies in entries.items():
+        if task not in duplicates and copies[0].file_size > MAX_FILE_BYTES:
+            diagnostics.append({"code": "archive_entry_large", "path": task, "message": "归档正文超过读取上限。"})
+    return entries, duplicates, memberships, diagnostics
+
+
+def work_archive(projects, project_id, view, id, offset, limit, snapshot):
+    detail = view == "archive_task"
+    if (detail and (id is None or not TASK_ID.fullmatch(id))) or (not detail and id is not None):
+        return {"ok": False, "error": "invalid_input", "message": "归档正文查询需要正式 Task ID。"}
+    if offset and not snapshot:
+        return {"ok": False, "error": "invalid_input", "message": "继续读取需要上一次查询的 snapshot。"}
+    try:
+        files = ProjectPaths(projects).files(project_id)
+        response = dict(ok=True, project_id=project_id, root=str(files.root),
+                        read_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        with open_task_archive(files) as (path, signature, archive):
+            token = hashlib.sha256(json.dumps([str(files.root), path, signature], ensure_ascii=True).encode("ascii")).hexdigest()
+            if snapshot is not None and snapshot != token:
+                raise CodeGraphError("snapshot_changed", "任务归档已变化，请刷新归档目录。")
+            entries, duplicates, memberships, diagnostics = archive_index(archive)
+            response.update(snapshot=token, configured=bool(path), partial=bool(diagnostics),
+                            archive_path=path, diagnostic_count=len(diagnostics), diagnostics=diagnostics[:6])
+            if detail:
+                if id in duplicates:
+                    raise CodeGraphError("ambiguous_task", "归档 Task 编号重复，无法确定正文。")
+                if id not in entries:
+                    raise CodeGraphError("work_not_found", "未找到该归档 Task。")
+                entry = entries[id][0]
+                body = archive_text(archive, entry, MAX_FILE_BYTES)
+                state = _status(body)
+                if state not in {"已完成", "已取消"}:
+                    response["diagnostics"] = [*response["diagnostics"], {
+                        "code": "archive_task_state", "path": entry.filename[:180],
+                        "message": "归档正文未登记为已完成或已取消。",
+                    }]
+                    response["diagnostic_count"] += 1
+                    response["partial"] = True
+                end = offset + 6000
+                return {**response, "item": {"id": id, "path": entry.filename,
+                        "state": state, "title": _title(body, id), "initiatives": memberships.get(id, [])},
+                        "body": body[offset:end], "next_offset": end if end < len(body) else None}
+            tasks = []
+            for task in sorted(entries.keys() - duplicates, key=lambda value: (len(value[5:].lstrip("0")), value[5:].lstrip("0"), value)):
+                entry = entries[task][0]
+                slug = entry.filename.rsplit("/", 1)[-1][len(task) + 1:-3]
+                tasks.append({"id": task, "title": slug.replace("-", " "), "initiatives": memberships.get(task, [])})
+            end = offset + limit
+            return page(response, "tasks", tasks[offset:end], offset=offset, more=end < len(tasks), budget=MAX_OUTPUT_BYTES)
+    except CodeGraphError as exc:
+        return {"ok": False, "error": exc.code, "message": str(exc)}
+    except (BadZipFile, RuntimeError, NotImplementedError, EOFError, DecompressionError, UnicodeError):
+        return {"ok": False, "error": "archive_invalid", "message": "任务归档包损坏或包含无法读取的条目。"}

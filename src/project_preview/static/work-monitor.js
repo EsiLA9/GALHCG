@@ -4,6 +4,7 @@ import {renderWorkMarkdown} from "./work-markdown.js";
 const groupStates = {active: "有效", deferred: "暂缓", completed: "已结项", retired: "已退役"};
 const focusStates = {empty: "未选择", missing: "缺少 Focus 文件", invalid: "Focus 格式无效",
   unreadable: "无法读取 Focus", unresolved: "无法确认 Focus 引用"};
+const archiveModes = {hidden: "不显示", grouped: "仅组内", all: "全部"};
 let fullReadingWidth = false;
 function taskOrder(left, right) {
   const a = left.slice(5).replace(/^0+/, "");
@@ -18,11 +19,24 @@ function taskName(item) {
 
 export function workDirectory({host, request, open}) {
   const records = new Map();
+  const otherArchive = Symbol("other archive");
   let project;
   let abort;
   let pending;
   let groups;
+  let archiveAbort;
+  let archivePending;
   let record;
+  const switcher = element("div", "work-archive-switch");
+  switcher.setAttribute("role", "group");
+  switcher.setAttribute("aria-label", "归档展示");
+  const modes = Object.entries(archiveModes).map(([mode, label]) => {
+    const control = button(label, () => void selectArchiveMode(mode), "quiet-button");
+    control.dataset.archiveMode = mode;
+    switcher.append(control);
+    return control;
+  });
+  const content = element("div");
   let placement = 0;
 
   function projectChanged(next) {
@@ -30,15 +44,75 @@ export function workDirectory({host, request, open}) {
     if (record && !host.hidden) record.top = host.scrollTop;
     abort?.abort();
     abort = null;
+    archiveAbort?.abort();
+    archiveAbort = archivePending = null;
     project = next;
     pending = null;
-    host.replaceChildren();
+    content.className = "";
+    content.replaceChildren();
+    host.replaceChildren(...(next ? [switcher, content] : []));
     record = next ? records.get(next) : null;
     if (next && !record) {
-      record = {expanded: new Set(), position: null, top: 0, data: null};
+      record = {expanded: new Set(), position: null, top: 0, data: null, archiveMode: "hidden"};
       records.set(next, record);
     }
+    if (record) syncModes();
     if (record?.data) render();
+  }
+
+  function syncModes() {
+    for (const control of modes) {
+      control.setAttribute("aria-pressed", String(control.dataset.archiveMode === record.archiveMode));
+    }
+  }
+
+  function selectArchiveMode(mode) {
+    if (!record || record.archiveMode === mode) return archivePending;
+    record.archiveMode = mode;
+    syncModes();
+    if (mode === "hidden") {
+      archiveAbort?.abort();
+      archiveAbort = archivePending = null;
+      record.archive = null;
+      record.archiveError = null;
+    } else if (!record.archive && !archivePending) {
+      return refreshArchive();
+    }
+    if (record.data) render();
+    return archivePending;
+  }
+
+  function refreshArchive() {
+    if (!record || record.archiveMode === "hidden") return;
+    archiveAbort?.abort();
+    archiveAbort = new AbortController();
+    const {signal} = archiveAbort;
+    const owner = record;
+    owner.archiveError = null;
+    archivePending = (async () => {
+      try {
+        const data = await read({view: "archive"}, signal);
+        for (let next = data.next_offset; next != null;) {
+          if (signal.aborted) return;
+          const page = await read({view: "archive", offset: next, snapshot: data.snapshot}, signal);
+          data.tasks.push(...page.tasks);
+          next = page.next_offset;
+        }
+        if (!signal.aborted) owner.archive = data;
+      } catch (error) {
+        if (!signal.aborted) {
+          owner.archive = null;
+          owner.archiveError = error.message;
+        }
+      } finally {
+        if (!signal.aborted) {
+          archivePending = null;
+          if (owner.data) render();
+        }
+      }
+    })();
+    if (owner.data) render();
+    return archivePending;
   }
 
   async function read(args, signal) {
@@ -53,7 +127,8 @@ export function workDirectory({host, request, open}) {
     abort = new AbortController();
     const {signal} = abort;
     const owner = record;
-    if (!record.data) host.replaceChildren(element("p", "tree-message", "正在读取工作目录…"));
+    if (!record.data) content.replaceChildren(element("p", "tree-message", "正在读取工作目录…"));
+    void refreshArchive();
     pending = (async () => {
       try {
         const data = await read({}, signal);
@@ -72,7 +147,8 @@ export function workDirectory({host, request, open}) {
       } catch (error) {
         if (signal.aborted) return;
         owner.data = null;
-        host.replaceChildren(element("p", "tree-message", error.message), button("重试读取", refresh));
+        content.className = "";
+        content.replaceChildren(element("p", "tree-message", error.message), button("重试读取", refresh));
       } finally {
         if (!signal.aborted) pending = null;
       }
@@ -105,19 +181,27 @@ export function workDirectory({host, request, open}) {
     return {entry, toggle};
   }
 
-  function taskRow(member, group) {
-    return workRow("task", member.id, group, {
+  function taskRow(member, group, archived = false) {
+    return workRow(archived ? "archive_task" : "task", member.id, group, {
       name: member.item ? taskName(member.item) : member.id, icon: directoryIcons.file, depth: group ? 1 : 0,
-      status: member.item ? member.item.state ?? "状态无效" : "无法定位",
+      status: archived ? "已归档" : member.item ? member.item.state ?? "状态无效" : "无法定位",
     }).entry;
   }
 
   function render() {
     const data = record.data;
-    const body = element("div", "work-directory-body");
+    const body = document.createDocumentFragment();
     groups = new Map();
     const focused = document.activeElement?.dataset.workPosition;
     const list = element("ul", "tree-list");
+    const viewingArchive = record.archiveMode !== "hidden";
+    const archivedByGroup = new Map(data.initiatives.map(item => [item.id, []]));
+    const otherArchived = [];
+    for (const item of viewingArchive ? record.archive?.tasks || [] : []) {
+      const owners = item.initiatives.filter(id => archivedByGroup.has(id));
+      for (const owner of owners) archivedByGroup.get(owner).push(item);
+      if (!owners.length) otherArchived.push(item);
+    }
     if (!data.configured) body.append(element("p", "tree-message", "工作流未配置。"));
     if (data.configured) {
       list.append(workRow("overview", null, null, {
@@ -132,9 +216,35 @@ export function workDirectory({host, request, open}) {
         return (a.anchor ? taskOrder(a.anchor, b.anchor) : 0) || a.item.id.localeCompare(b.item.id);
       });
       for (const {item, group} of items) {
-        list.append(group ? groupRow(item, data.snapshot) : taskRow({id: item.id, item}, null));
+        list.append(group ? groupRow(item, data.snapshot, archivedByGroup.get(item.id)) :
+          taskRow({id: item.id, item}, null));
       }
       if (!items.length) list.append(element("li", "tree-message", "暂无正式工作项。"));
+    }
+    if (viewingArchive) {
+      if (record.archiveError) {
+        const error = element("li", "tree-message");
+        error.append(element("span", "", record.archiveError), button("重试归档", refreshArchive, "quiet-button"));
+        list.append(error);
+      } else if (archivePending && !record.archive) {
+        list.append(element("li", "tree-message", "正在读取任务归档…"));
+      } else if (record.archive && !record.archive.tasks.length && !record.archive.diagnostic_count) {
+        list.append(element("li", "tree-message", "暂无归档任务。"));
+      } else if (record.archiveMode === "grouped" && record.archive?.tasks.length &&
+                 record.archive.tasks.length === otherArchived.length) {
+        list.append(element("li", "tree-message", "暂无组内归档任务。"));
+      }
+      if (record.archive?.diagnostic_count) {
+        const diagnostics = element("li", "tree-message");
+        const details = element("details");
+        details.append(element("summary", "", "归档诊断（" + record.archive.diagnostic_count + "）"));
+        for (const issue of record.archive.diagnostics) {
+          details.append(element("div", "", issue.message + " " + issue.path));
+        }
+        diagnostics.append(details);
+        list.append(diagnostics);
+      }
+      if (record.archiveMode === "all" && otherArchived.length) list.append(otherArchiveBranch(otherArchived));
     }
     if (data.configured || data.diagnostics.count) {
       list.append(workRow("diagnostics", null, null, {
@@ -142,7 +252,8 @@ export function workDirectory({host, request, open}) {
       }).entry);
     }
     if (list.childElementCount) body.append(list);
-    host.replaceChildren(body);
+    content.className = "work-directory-body";
+    content.replaceChildren(body);
     host.scrollTop = record.top;
     mark(record.position);
     if (focused) {
@@ -152,15 +263,40 @@ export function workDirectory({host, request, open}) {
     for (const [id, change] of groups) if (record.expanded.has(id)) void change(true);
   }
 
-  function groupRow(item, snapshot) {
+  function otherArchiveBranch(items) {
     const children = element("ul", "tree-list");
     children.hidden = true;
+    const {row, toggle} = directoryRow({
+      name: "其他归档任务", icon: directoryIcons.folder, activate: () => change(children.hidden),
+      expand: () => change(children.hidden),
+    });
+    const entry = element("li");
+    entry.append(row, children);
+    groups.set(otherArchive, change);
+    function change(show) {
+      children.hidden = !show;
+      toggle.setAttribute("aria-expanded", String(show));
+      if (show) {
+        record.expanded.add(otherArchive);
+        if (!children.childElementCount) {
+          children.append(...items.map(item => taskRow({id: item.id, item}, null, true)));
+          mark(record.position);
+        }
+      } else record.expanded.delete(otherArchive);
+    }
+    return entry;
+  }
+
+  function groupRow(item, snapshot, archived) {
+    const children = element("ul", "tree-list");
+    children.hidden = true;
+    const expandable = item.task_count || archived.length;
     const {entry, toggle} = workRow("initiative", item.id, null, {
       name: item.title, icon: directoryIcons.folder, status: groupStates[item.state],
       actionLabel: "查看任务组 " + item.title,
-      expand: item.task_count ? () => void change(children.hidden) : undefined,
+      expand: expandable ? () => void change(children.hidden) : undefined,
     });
-    if (item.task_count) groups.set(item.id, change);
+    if (expandable) groups.set(item.id, change);
     entry.append(children);
     let loaded = false;
     let loading;
@@ -182,10 +318,11 @@ export function workDirectory({host, request, open}) {
       children.replaceChildren(placeholder);
       loading = (async () => {
         try {
-          const data = await read({view: "initiative", id: item.id, snapshot}, signal);
-          if (signal.aborted || !entry.isConnected) return;
-          const members = data.members.slice().sort((a, b) => taskOrder(a.id, b.id));
-          children.replaceChildren(...members.map(member => taskRow(member, item.id)));
+          const data = item.task_count ? await read({view: "initiative", id: item.id, snapshot}, signal) : null;
+          if (signal.aborted || (!entry.isConnected && item.task_count)) return;
+          const members = data?.members.slice().sort((a, b) => taskOrder(a.id, b.id)) || [];
+          children.replaceChildren(...members.map(member => taskRow(member, item.id)),
+            ...archived.map(task => taskRow({id: task.id, item: task}, item.id, true)));
           loaded = true;
           mark(record.position);
         } catch (error) {
@@ -209,9 +346,23 @@ export function workDirectory({host, request, open}) {
   async function locate(ref, scroll = true) {
     const owner = record;
     const request = ++placement;
-    const {view, group, id} = ref;
+    const {view, id} = ref;
+    let {group} = ref;
     await show();
     if (!owner || owner !== record || !owner.data || request !== placement) return;
+    if (view === "archive_task") {
+      if (record.archiveMode === "hidden") await selectArchiveMode("all");
+      else await archivePending;
+      if (owner !== record || request !== placement) return;
+      const archived = record.archive?.tasks.find(item => item.id === id);
+      const owners = archived?.initiatives.filter(item => groups.has(item)) || [];
+      if (!owners.includes(group)) group = owners[0] || null;
+      if (!group) {
+        await selectArchiveMode("all");
+        if (owner !== record || request !== placement) return;
+        groups.get(otherArchive)?.(true);
+      }
+    }
     if (group) await groups.get(group)?.(true);
     if (owner === record && request === placement) mark([view, group || "", id || ""].join(":"), scroll);
   }
@@ -252,6 +403,7 @@ export async function readWork({center, relations, call, ref, saved, live, open,
   center.replaceChildren(heading, scroll);
   relations.replaceChildren();
   const {view, id} = ref;
+  const archived = view === "archive_task";
   const args = {view, ...(id ? {id} : {})};
   let data;
   let body;
@@ -340,7 +492,9 @@ export async function readWork({center, relations, call, ref, saved, live, open,
   function renderBody() {
     renderWorkMarkdown(prose, body, {
       headline: data.item.title, live,
-      resolve: references => call("work-links", {path: data.item.path, references}),
+      resolve: references => call("work-links", {
+        path: data.item.path, references, ...(archived ? {archived: true} : {}),
+      }),
       open(target, anchor) {
         if (target.view) open(target.view, target.id, view === "initiative" && target.view === "task" ? id : null);
         else openSource(target.path, anchor?.length <= 160 ? anchor : undefined);
@@ -410,12 +564,29 @@ export async function readWork({center, relations, call, ref, saved, live, open,
     } else {
       title.textContent = data.item.title;
       const state = (view === "initiative" ? groupStates[data.item.state] : data.item.state) ?? "状态无效";
-      path.textContent = [state, id, data.item.path].join(" · ");
+      path.textContent = [archived ? "归档" : "", state, id, data.archive_path, data.item.path].filter(Boolean).join(" · ");
       if (view === "initiative") {
         relations.append(element("h2", "", "成员 Task"));
         const list = element("ul", "tree-list");
         relations.append(list);
         listMembers(list, data.members, id, 0);
+      } else if (archived) {
+        relations.append(element("h2", "", "历史归属"));
+        if (!data.item.initiatives.length) relations.append(element("p", "", "无归属记录"));
+        else {
+          const list = element("ul", "tree-list");
+          for (const group of data.item.initiatives) {
+            const entry = element("li");
+            const {row} = directoryRow({
+              name: group, icon: directoryIcons.folder, activate: () => open("initiative", group),
+            });
+            entry.append(row);
+            list.append(entry);
+          }
+          relations.append(list);
+        }
+        const invalidState = data.diagnostics.find(issue => issue.code === "archive_task_state");
+        if (invalidState) status.textContent = invalidState.message;
       } else {
         reconcile(data.item.initiatives);
         relations.append(element("h2", "", "收录此 Task 的 Initiative"));
@@ -443,7 +614,8 @@ export async function readWork({center, relations, call, ref, saved, live, open,
   } catch (error) {
     if (live()) {
       title.textContent = "读取失败";
-      prose.append(element("p", "", error.message), button("读取诊断", () => open("diagnostics"), "quiet-button"));
+      prose.append(element("p", "", error.message));
+      if (!archived) prose.append(button("读取诊断", () => open("diagnostics"), "quiet-button"));
     }
   }
   return capture;

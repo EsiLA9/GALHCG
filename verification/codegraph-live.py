@@ -230,6 +230,8 @@ def main():
 
 
 def verify_browser():
+    from zipfile import ZIP_DEFLATED, ZipFile
+
     from project_preview.codegraph.edit import edit
     from project_preview.codegraph.projects import Projects
     from project_preview.codegraph.protocol import invoke
@@ -267,6 +269,12 @@ def verify_browser():
             "<script>throw new Error('markup must be plain text')</script>\n",
             encoding="utf-8",
         )
+        (work_sample / "ai/archive").mkdir()
+        with ZipFile(work_sample / "ai/archive/tasks.zip", "w", ZIP_DEFLATED) as archive:
+            archive.writestr("ai/plan/task-0020-grouped.md",
+                             "# 双组历史正文\n状态：已完成\n\n[[ai/guide/reading-note|归档中的现行笔记]]\n")
+            archive.writestr("ai/plan/task-0021-unowned.md", "# 自由历史正文\n状态：已取消\n")
+            archive.writestr("task-membership.json", json.dumps({"task-0020": ["alpha", "beta"]}))
         (work_sample / "ai/guide").mkdir()
         (work_sample / "ai/guide/reading-note.md").write_text("已定位参考笔记\n", encoding="utf-8")
         (work_sample / long_label).mkdir()
@@ -275,6 +283,7 @@ def verify_browser():
         assert edit(projects, "work-sample", [{"op": "create", "name": long_label, "type": "Module",
                                                 "summary": "Tree row layout"}], revision=0)["committed"]
         work_root = os.environ.get("CODEGRAPH_WORK_ROOT")
+        archive_sample = ""
         if work_root:
             work_root = Path(work_root).resolve(strict=True)
             projects.add("aronaclicker", work_root, "AronaClicker")
@@ -295,6 +304,16 @@ def verify_browser():
                 else:
                     assert detail["item"]["path"].startswith("ai/plan/other-work/")
                     assert detail["item"]["state"] in local.splitlines()[2]
+            listing = invoke(projects, "work_monitor", {**args, "view": "archive", "limit": 1})
+            assert listing["ok"] and listing["tasks"], listing
+            archive_sample = listing["tasks"][0]["id"]
+            detail = invoke(projects, "work_monitor", {**args, "view": "archive_task", "id": archive_sample})
+            assert detail["ok"], detail
+            with ZipFile(work_root / listing["archive_path"]) as archive:
+                actual = archive.read(detail["item"]["path"]).decode("utf-8-sig")
+                assert detail["body"] == actual[:len(detail["body"])]
+            print(f"Verified the actual AronaClicker archive: {listing['archive_path']} :: {archive_sample}.",
+                  flush=True)
             assert invoke(projects, "graph_project", args)["revision"] == 0
             print(f"Verified the actual AronaClicker worktree: {overview['initiative_count']} initiatives, "
                   f"{overview['task_count']} tasks, {overview['ungrouped_count']} ungrouped.", flush=True)
@@ -321,7 +340,7 @@ def verify_browser():
         ]
         assert edit(projects, "galhcg", extra, revision=1)["committed"]
         env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "CODEGRAPH_BROWSER_DB": str(base / "data"),
-               "CODEGRAPH_WORK_SAMPLE": str(work_sample),
+               "CODEGRAPH_WORK_SAMPLE": str(work_sample), "CODEGRAPH_ARCHIVE_SAMPLE": archive_sample,
                "CODEGRAPH_BROWSER_ROOT": str(project), "CODEGRAPH_BROWSER_PYTHON": sys.executable}
         with ThreadingHTTPServer(("127.0.0.1", 0), make_handler(projects, "test-session")) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)

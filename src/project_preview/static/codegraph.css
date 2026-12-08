@@ -348,6 +348,10 @@ button.codegraph-entry:hover { background: var(--mineral-wash); }
 #work-relations { max-height: 100%; overflow: auto; }
 #work-relations h2 { font-size: 1rem; }
 #work-relations h3 { font-size: 0.9rem; }
+.work-archive-switch { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.work-archive-switch .quiet-button { flex: 1 1 auto; padding-inline: 4px; white-space: nowrap; }
+.work-archive-switch .quiet-button[aria-pressed="true"] { background: var(--mineral-wash); color: var(--mineral); }
+
 .work-meta { font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
 .work-task { display: block; padding: 4px 6px; }
 .work-markdown { line-height: 1.65; overflow-wrap: anywhere; }
