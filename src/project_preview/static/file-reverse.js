@@ -1,4 +1,5 @@
-import {button, element, graphRenderer, pathScene} from "./graph-view.js";
+import {button, element} from "./workbench-controls.js";
+import {graphRenderer, pathScene} from "./graph-renderer.js";
 
 const roles = {
   contract: "契约", implementation: "实现", consumer: "使用方", test: "测试", documentation: "文档",

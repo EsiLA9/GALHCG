@@ -1,4 +1,4 @@
-import {button, directoryIcons, directoryRow, element, folderAction, markDirectoryRow, restoreFocus} from "./graph-view.js";
+import {button, directoryIcons, directoryRow, element, folderAction, markDirectoryRow, restoreFocus} from "./workbench-controls.js";
 import {renderWorkMarkdown} from "./work-markdown.js";
 
 const groupStates = {active: "有效", deferred: "暂缓", completed: "已结项", retired: "已退役"};

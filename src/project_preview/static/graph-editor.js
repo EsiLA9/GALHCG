@@ -1,4 +1,4 @@
-import {button, element, restoreFocus} from "./graph-view.js";
+import {button, element, restoreFocus} from "./workbench-controls.js";
 
 const labels = {create: "新增节点", node: "编辑节点", delete: "删除节点", link: "添加关系", unlink: "移除关系", map: "添加或更新映射", unmap: "解绑源码"};
 const roleChoices = ["contract", "implementation", "consumer", "test", "documentation"];

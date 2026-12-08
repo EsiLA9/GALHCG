@@ -943,7 +943,7 @@ async function verifyStructure(page) {
   assert.deepEqual(await stage.locator("#graph-nodes").evaluate(node =>
     [node.dataset.graphProject, node.dataset.graphRevision]), ["galhcg", "2"]);
   assert.deepEqual(await page.evaluate(async () => {
-    const {createGraphCard} = await import("/assets/graph-view.js");
+    const {createGraphCard} = await import("/assets/graph-renderer.js");
     const view = createGraphCard();
     const existing = document.querySelector("#graph-nodes");
     existing.append(view.card);

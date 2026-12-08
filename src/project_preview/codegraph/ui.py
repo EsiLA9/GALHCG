@@ -20,6 +20,7 @@ from .store import CodeGraphError
 
 
 ASSETS = {"app.css", "codegraph.css", "codegraph-workspace.js", "graph-view.js", "source-view.js",
+          "workbench-controls.js", "graph-renderer.js", "workbench-layout.js",
           "graph-editor.js", "graph-health.js", "browse-instances.js", "file-directory.js", "file-reverse.js",
           "work-monitor.js", "work-markdown.js", "markdown-it.min.js"}
 ROUTES = {"/api/" + name: "graph_" + name for name in ("project", "search", "inspect", "read", "edit", "health")}

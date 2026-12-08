@@ -1,4 +1,4 @@
-import {button, element, restoreFocus} from "./graph-view.js";
+import {button, element, restoreFocus} from "./workbench-controls.js";
 
 export function sourceView(call, {select, fallbackFocus, closeLabel}) {
   const get = selector => document.querySelector(selector);

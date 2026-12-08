@@ -1,4 +1,4 @@
-import {button, element, restoreFocus} from "./graph-view.js";
+import {button, element, restoreFocus} from "./workbench-controls.js";
 
 const fileStates = {
   unchanged: "与基线相同", changed: "内容已变化", unreviewed: "没有复核基线",

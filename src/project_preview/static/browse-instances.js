@@ -1,4 +1,4 @@
-import {button, element, restoreFocus, workbenchIcon} from "./graph-view.js";
+import {button, element, restoreFocus, workbenchIcon} from "./workbench-controls.js";
 
 // A provider supplies a title plus capture/restore for its own content reference.
 // The host owns the single mounted workbench and the lifetime of its requests.

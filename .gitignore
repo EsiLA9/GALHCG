@@ -17,11 +17,6 @@
 !/ai/initiatives/
 !/ai/plan/
 
-!/.galhcg/
-/.galhcg/*
-!/.galhcg/project.toml
-!/.galhcg/glossary.toml
-
 !/src/
 /src/*
 !/src/project_preview/
@@ -45,6 +40,9 @@
 !/src/project_preview/static/work-markdown.js
 !/src/project_preview/static/markdown-it.min.js
 !/src/project_preview/static/graph-view.js
+!/src/project_preview/static/graph-renderer.js
+!/src/project_preview/static/workbench-controls.js
+!/src/project_preview/static/workbench-layout.js
 !/src/project_preview/static/graph-editor.js
 !/src/project_preview/static/graph-health.js
 !/src/project_preview/static/source-view.js
@@ -71,6 +69,11 @@
 !/docs/unified-codegraph.md
 !/docs/history/
 /docs/history/*
+!/docs/history/project-metadata/
+/docs/history/project-metadata/*
+!/docs/history/project-metadata/README.md
+!/docs/history/project-metadata/project.toml
+!/docs/history/project-metadata/glossary.toml
 !/docs/history/unified-codegraph/
 /docs/history/unified-codegraph/*
 !/docs/history/unified-codegraph/README.md

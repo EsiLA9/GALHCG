@@ -14,6 +14,8 @@ GALHCG 在本机共享工程语义图与源码入口。Coding Agent 通过 stdio
 
 日常编辑携带当前 `revision` 一次提交，删除等操作可以先预览。健康检查比较实际文件与已保存的复核基线，显式复核才写入新基线。 [查询与复核](docs/project-query.md)
 
+项目身份与工程图来自本地 SQLite 登记。早期用过的项目元信息和术语配置保存在 [旧版项目元信息](docs/history/project-metadata/README.md)。
+
 选择已登记项目后，通过「工作目录」打开 Initiative、Task 和公开 Focus 标签，也可用 MCP 的 `work_monitor` 查询。GALHCG 自身和 AronaClicker 都采用同一套工作文件格式。 [工作查询合同](docs/tool-reference.md#查看项目当前工作)
 
 在本地工作树启用时，把 `/ai/plan/**` 和 `/ai/initiatives/**` 加入 `git rev-parse --git-path info/exclude` 所指的文件。未跟踪的本地任务和 Focus 由 Git 忽略，Work Monitor 仍可读取。可显式纳入经批准共享的 Initiative 与 Task 规格。

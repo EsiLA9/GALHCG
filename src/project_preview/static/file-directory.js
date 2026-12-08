@@ -1,4 +1,4 @@
-import {button, directoryIcons, directoryRow, element, folderAction, markDirectoryRow, restoreFocus} from "./graph-view.js";
+import {button, directoryIcons, directoryRow, element, folderAction, markDirectoryRow, restoreFocus} from "./workbench-controls.js";
 
 export function fileDirectory({roots, call, open, toast}) {
   let selected = null;

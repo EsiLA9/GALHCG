@@ -1,5 +1,5 @@
 import MarkdownIt from "./markdown-it.min.js";
-import {button, element} from "./graph-view.js";
+import {button, element} from "./workbench-controls.js";
 
 const parser = new MarkdownIt({html: false});
 const escape = parser.utils.escapeHtml;
