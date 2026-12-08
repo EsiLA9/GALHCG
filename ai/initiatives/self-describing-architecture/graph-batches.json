@@ -1,7 +1,7 @@
 {
   "project_id": "galhcg",
   "baseline_revision": 4,
-  "final_revision": 10,
+  "final_revision": 12,
   "batches": [
     {
       "stage": "baseline",
@@ -1389,6 +1389,302 @@
         {
           "op": "review",
           "name": "Browse Instances"
+        }
+      ]
+    },
+    {
+      "stage": "workbench-and-archive-alignment",
+      "base_revision": 10,
+      "committed_revision": 11,
+      "changes": [
+        {
+          "op": "unmap",
+          "name": "Directory Rows",
+          "path": "src/project_preview/static/graph-view.js"
+        },
+        {
+          "op": "map",
+          "name": "Directory Rows",
+          "path": "src/project_preview/static/workbench-controls.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function directoryRow"
+          ],
+          "note": "查看单行目录内容、展开箭头、独立操作与选中态的装配。"
+        },
+        {
+          "op": "unmap",
+          "name": "Graph Element Cards",
+          "path": "src/project_preview/static/graph-view.js"
+        },
+        {
+          "op": "map",
+          "name": "Graph Element Cards",
+          "path": "src/project_preview/static/graph-renderer.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function createGraphCard"
+          ],
+          "note": "查看统一图卡片怎样渲染摘要、别名、密度和键盘操作。"
+        },
+        {
+          "op": "unmap",
+          "name": "Graph Renderer",
+          "path": "src/project_preview/static/graph-view.js"
+        },
+        {
+          "op": "map",
+          "name": "Graph Renderer",
+          "path": "src/project_preview/static/graph-renderer.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function graphRenderer"
+          ],
+          "note": "查看场景转 DOM、卡片测量、布局、绘边及视口操作。"
+        },
+        {
+          "op": "unmap",
+          "name": "Graph Resource and Placement",
+          "path": "src/project_preview/static/graph-view.js"
+        },
+        {
+          "op": "map",
+          "name": "Graph Resource and Placement",
+          "path": "src/project_preview/static/graph-renderer.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function pathScene"
+          ],
+          "note": "查看资源和位置键怎样去重祖先及汇合文件终点。"
+        },
+        {
+          "op": "unmap",
+          "name": "Path Projection",
+          "path": "src/project_preview/static/graph-view.js"
+        },
+        {
+          "op": "map",
+          "name": "Path Projection",
+          "path": "src/project_preview/static/graph-renderer.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function pathScene"
+          ],
+          "note": "查看搜索与反查使用的真实路径合并及树场景构造。"
+        },
+        {
+          "op": "unmap",
+          "name": "Workbench Layout",
+          "path": "src/project_preview/static/codegraph-workspace.js"
+        },
+        {
+          "op": "map",
+          "name": "Workbench Layout",
+          "path": "src/project_preview/static/workbench-layout.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function workbenchLayout",
+            "function measurePanes",
+            "function revealPane"
+          ],
+          "note": "查看栏宽测量、折叠、拖拽和无障碍属性如何更新。"
+        },
+        {
+          "op": "update",
+          "name": "Workbench Layout",
+          "summary": "Workbench Layout 拥有左右栏宽、折叠、拖拽及工具栏尺寸。工作台传入源码面板状态，并在定位时请求展开相应侧栏。",
+          "aliases": [
+            {
+              "text": "左栏折叠",
+              "note": "工作台侧栏折叠与展开的控制位置"
+            },
+            {
+              "text": "栏宽",
+              "note": "工作台布局控制的侧栏宽度"
+            }
+          ]
+        },
+        {
+          "op": "map",
+          "name": "Workbench Layout",
+          "path": "src/project_preview/static/codegraph-workspace.js",
+          "roles": [
+            "consumer"
+          ],
+          "symbols": [
+            "const {setLayout, revealPane} = workbenchLayout"
+          ],
+          "note": "查看工作台传入源码面板可见性和关闭按钮更新。"
+        },
+        {
+          "op": "map",
+          "name": "Workbench Layout",
+          "path": "src/project_preview/static/workbench-controls.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function bindDrag"
+          ],
+          "note": "查看侧栏把手、工具栏把手和目录拇指共用的指针捕获。"
+        },
+        {
+          "op": "update",
+          "name": "Graph Element Cards",
+          "summary": "Graph Element Cards 用共用构造入口呈现五类图形场景中的项目、节点或文件。场景决定卡片密度、摘要、别名、提示及操作。",
+          "aliases": [
+            {
+              "text": "图卡片",
+              "note": "绘制图形场景中的可交互元素"
+            },
+            {
+              "text": "card",
+              "note": "图形画布上的元素卡片"
+            },
+            {
+              "text": "公共卡片",
+              "note": "五类图场景共用的图形元素"
+            }
+          ]
+        },
+        {
+          "op": "update",
+          "name": "Work Monitor",
+          "summary": "Work Monitor 按实际工作文件读取 Initiative、Task、收录关系和公开 Focus，并按需读取项目的 Task 归档包。工作快照独立于工程图修订。"
+        },
+        {
+          "op": "create",
+          "name": "Task Archive Reading",
+          "type": "Concept",
+          "parent": "Work Monitor",
+          "summary": "Task Archive Reading 按需列出项目 ZIP 中的历史正式 Task，使用独立快照，打开条目时读取正文。可选历史收录信息用于浏览，活动清单与公开 Focus 仍以项目工作文件为准。",
+          "aliases": [
+            {
+              "text": "任务归档",
+              "note": "Work Monitor 中按需浏览 ZIP 内历史任务"
+            }
+          ],
+          "sources": [
+            {
+              "path": "src/project_preview/work_monitor.py",
+              "roles": [
+                "implementation"
+              ],
+              "symbols": [
+                "def open_task_archive",
+                "def archive_index",
+                "def work_archive"
+              ],
+              "note": "查看固定归档路径、安全打开、编号歧义和快照续读。"
+            },
+            {
+              "path": "src/project_preview/static/work-monitor.js",
+              "roles": [
+                "consumer"
+              ],
+              "symbols": [
+                "export function workDirectory",
+                "export async function readWork"
+              ],
+              "note": "查看首行归档显示开关和普通历史 Task 正文实例。"
+            },
+            {
+              "path": "tests/test_work_monitor.py",
+              "roles": [
+                "test"
+              ],
+              "symbols": [],
+              "note": "查看归档路径、冲突、正文与边界测试。"
+            },
+            {
+              "path": "docs/tool-reference.md",
+              "roles": [
+                "contract"
+              ],
+              "symbols": [
+                "archive_task"
+              ],
+              "note": "查看 MCP 和 HTTP 的归档查询约定。"
+            }
+          ]
+        },
+        {
+          "op": "link",
+          "from": "Work Reading",
+          "relation": "depends_on",
+          "to": "Task Archive Reading",
+          "note": "工作目录按需展示历史组路径并以独立阅读实例打开归档正文。"
+        },
+        {
+          "op": "link",
+          "from": "Task Archive Reading",
+          "relation": "depends_on",
+          "to": "Safe File Access",
+          "note": "固定归档路径仍经项目工作树边界、安全打开和显式排除检查。"
+        },
+        {
+          "op": "map",
+          "name": "Work Reading",
+          "path": "src/project_preview/static/work-monitor.js",
+          "roles": [
+            "implementation"
+          ],
+          "symbols": [
+            "export function workDirectory",
+            "export async function readWork"
+          ],
+          "note": "查看工作目录与历史显示开关，以及普通实例的正文和收录关系。"
+        }
+      ]
+    },
+    {
+      "stage": "workbench-and-archive-review",
+      "base_revision": 11,
+      "committed_revision": 12,
+      "changes": [
+        {
+          "op": "review",
+          "name": "Directory Rows"
+        },
+        {
+          "op": "review",
+          "name": "Graph Element Cards"
+        },
+        {
+          "op": "review",
+          "name": "Graph Renderer"
+        },
+        {
+          "op": "review",
+          "name": "Graph Resource and Placement"
+        },
+        {
+          "op": "review",
+          "name": "Path Projection"
+        },
+        {
+          "op": "review",
+          "name": "Task Archive Reading"
+        },
+        {
+          "op": "review",
+          "name": "Work Reading"
+        },
+        {
+          "op": "review",
+          "name": "Workbench Layout"
         }
       ]
     }

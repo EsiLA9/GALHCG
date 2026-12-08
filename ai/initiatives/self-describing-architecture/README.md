@@ -52,11 +52,11 @@ GALHCG 应当成为自身最好的使用样本。一个从未接触过本项目�
 1. SA01 · [task-0016 建立 GALHCG 自描述图基线](../../archive/2026/task-0016-self-map-baseline.md)（已完成）
 2. SA02 · [task-0017 补齐自描述图的调查路径](../../archive/2026/task-0017-self-map-reading-paths.md)（已完成）
 3. SA03 · [task-0018 以工程图调查代码组织并裁定范围](../../archive/2026/task-0018-architecture-boundary-review.md)（已完成）
-4. SA04 · [task-0019 整理公共 UI 与统一图形实现边界](../../plan/task-0019-shared-ui-graph-boundaries.md)
-5. SA05 · [task-0020 整理图阅读与工作台协调边界](../../plan/task-0020-workbench-reading-boundaries.md)
-6. SA06 · [task-0021 对照源码、图谱与现行文档](../../plan/task-0021-architecture-fact-alignment.md)
-7. SA07 · [task-0022 验收自描述阅读与维护链路](../../plan/task-0022-self-describing-architecture-acceptance.md)
+4. SA04 · [task-0019 整理公共 UI 与统一图形实现边界](../../archive/2026/task-0019-shared-ui-graph-boundaries.md)（已完成）
+5. SA05 · [task-0020 整理图阅读与工作台协调边界](../../archive/2026/task-0020-workbench-reading-boundaries.md)（已完成）
+6. SA06 · [task-0021 对照源码、图谱与现行文档](../../archive/2026/task-0021-architecture-fact-alignment.md)（已完成）
+7. SA07 · [task-0022 验收自描述阅读与维护链路](../../archive/2026/task-0022-self-describing-architecture-acceptance.md)（已完成）
 
-SA01–SA03 已完成。工程图从修订 4 更新至修订 10，以八个职责模块组织 48 个概念。[图变更记录](graph-batches.json) 保存了六个已提交批次及其预期修订，并在修订 4 的隔离备份上复演核对。记录用于审计与恢复演练，正式图仍由现有图事务维护。
+SA01–SA07 于 2026-12-08 完成，四项后续 Task 已归档。公共控件、统一图形渲染与工作台布局已有各自的实现入口，目录与阅读实例继续独立。源码导航见 [开发验证](../../../docs/development.md#审阅台源码入口)。
 
-下一步按 [SA03 裁定](../../archive/2026/task-0018-architecture-boundary-review.md) 推进 SA04 的公共 UI 与统一图形核心，以及 SA05 的栏宽与折叠控制，再由 SA06 对照收口、SA07 整体验收。原始交接见 [HANDOFF.md](HANDOFF.md)，结项由负责人裁定。
+工程图从修订 4 更新至修订 12，以八个职责模块组织 49 个概念。[图变更记录](graph-batches.json) 保存八个已提交的批次，分别从修订 4 和修订 10 的隔离备份复演。最终验收见 [SA07](../../archive/2026/task-0022-self-describing-architecture-acceptance.md)，交接原始背景见 [HANDOFF.md](HANDOFF.md)。
