@@ -256,6 +256,11 @@ def verify_browser():
                  "tasks": [] if group == "empty" else ["task-0010"]}
             ), encoding="utf-8")
             (directory / "README.md").write_text(f"# {group}\n", encoding="utf-8")
+        beta = work_sample / "ai/initiatives/beta"
+        for folder in ("a10-folder", "a2-folder/nested", "z-folder"):
+            (beta / folder).mkdir(parents=True)
+        for name in ("z-intro.md", "part10.md", "part2.md", "a2-folder/nested/guide.md"):
+            (beta / name).write_text("# Initiative 目录正文\n", encoding="utf-8")
         (work_sample / "ai/initiatives/focus.json").write_text('{"initiative":null,"task":null}', encoding="utf-8")
         (work_sample / "ai/plan").mkdir()
         for task in ("task-0002", "task-0010", "task-0100"):
@@ -265,7 +270,9 @@ def verify_browser():
             "# task-0010\n状态：待处理\n\n"
             "| 项目 | 结果 |\n| --- | --- |\n| **表格** | `测试值` |\n\n"
             "> 一段引用\n\n- [x] 完成项\n- 外层\n  1. *嵌套项*\n\n"
-            "[[ai/guide/reading-note|可读取笔记]] [[不存在的笔记|不可读取笔记]]\n\n"
+            "[[ai/guide/reading-note|可读取笔记]] [[不存在的笔记|不可读取笔记]] "
+            "[[#验收标题|跳到小节]] [[task-0002|相关任务]] [外部链接](https://example.com)\n\n"
+            "## 验收标题\n\n"
             "<script>throw new Error('markup must be plain text')</script>\n",
             encoding="utf-8",
         )
@@ -276,7 +283,16 @@ def verify_browser():
             archive.writestr("ai/plan/task-0021-unowned.md", "# 自由历史正文\n状态：已取消\n")
             archive.writestr("task-membership.json", json.dumps({"task-0020": ["alpha", "beta"]}))
         (work_sample / "ai/guide").mkdir()
-        (work_sample / "ai/guide/reading-note.md").write_text("已定位参考笔记\n", encoding="utf-8")
+        (work_sample / "ai/guide/reading-note.md").write_text(
+            "# 已定位参考笔记\n\n| 章节 | 状态 |\n| --- | --- |\n| 未索引笔记 | 可阅读 |\n\n"
+            "[下一份笔记](follow-up.MD#相关阅读) [[task-0002|关联任务]] "
+            "[[ai/initiatives/alpha/README|关联任务组]] [[snippet.py|脚本文件]]\n",
+            encoding="utf-8",
+        )
+        (work_sample / "ai/guide/follow-up.MD").write_text(
+            "# 后续笔记\n\n## 相关阅读\n\n" + "\n" * 205 + "第二页末尾。\n", encoding="utf-8",
+        )
+        (work_sample / "ai/guide/snippet.py").write_text("print('测试其他类型文件')\n", encoding="utf-8")
         (work_sample / long_label).mkdir()
         (work_sample / long_label / "readme.txt").write_text("tree row", encoding="utf-8")
         projects.add("work-sample", work_sample, "Work Sample")

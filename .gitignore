@@ -40,6 +40,7 @@
 !/src/project_preview/static/work-markdown.js
 !/src/project_preview/static/markdown-it.min.js
 !/src/project_preview/static/graph-view.js
+!/src/project_preview/static/concept-directory.js
 !/src/project_preview/static/graph-renderer.js
 !/src/project_preview/static/workbench-controls.js
 !/src/project_preview/static/workbench-layout.js
@@ -58,6 +59,7 @@
 /docs/*
 !/docs/agent-maintenance.md
 !/docs/agent-project-instructions.md
+!/docs/agent-reading.md
 !/docs/development.md
 !/docs/mcp-progressive-interface-design.md
 !/docs/mcp-progressive-interface.md

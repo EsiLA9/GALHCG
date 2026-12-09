@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const {execFile} = require("node:child_process");
 const {readFile, rename, unlink, writeFile} = require("node:fs/promises");
 const path = require("node:path");
+const {setTimeout: pause} = require("node:timers/promises");
 const {promisify} = require("node:util");
 const {chromium} = require(process.env.CODEGRAPH_PLAYWRIGHT || "playwright-core");
 
@@ -16,6 +17,15 @@ async function verify(page) {
     await verifyWorkbench(page);
     await verifyFileDirectory(page);
     await page.reload();
+    await verifyConceptFiles(page);
+    const directoryPage = await page.context().browser().newPage({viewport: page.viewportSize()});
+    try {
+      await directoryPage.goto(process.argv[2]);
+      await verifyDirectoryLocation(directoryPage);
+    } finally {
+      await directoryPage.close();
+    }
+    await page.reload();
     await verifyBrowseInstances(page);
     await page.reload();
     await verifyStructure(page);
@@ -26,9 +36,9 @@ async function verify(page) {
   const click = (host, name) => host.getByRole("button", {name, exact: true}).click();
   const equal = async (locator, expected) => assert.equal(await locator.innerText(), expected);
   await page.locator("#project-select").selectOption("demo");
-  await click(tree, "展开或收起 Authoring");
-  await click(tree, "展开或收起 Content");
-  await click(tree, "展开或收起 Working Copy");
+  await openConceptBranch(tree, "Authoring");
+  await openConceptBranch(tree, "Content");
+  await openConceptBranch(tree, "Working Copy");
   await click(tree, "Working Copy");
   await view.getByRole("heading", {name: "Working Copy", exact: true}).waitFor();
   await click(page, "关系调查");
@@ -59,15 +69,34 @@ async function verify(page) {
   assert.equal(await graph.getAttribute("data-graph-layout"), "projection");
   assert.equal(await graph.locator(".graph-card-match").count(), 2);
   await click(page, "在层级图定位");
-  await page.getByText("层级定位 · Game Save", {exact: true}).first().waitFor();
-  assert.equal(await graph.getAttribute("data-graph-layout"), "focus");
   const focused = graph.locator('.graph-card-focus[data-name="Game Save"]');
   await focused.waitFor();
+  assert.equal(await graph.getAttribute("data-graph-layout"), "hierarchical");
   const pill = focused.locator(".graph-card-alias").filter({hasText: "保存"});
   await pill.first().waitFor();
   assert.equal(await pill.first().evaluate(node => getComputedStyle(node).borderRadius), "4px");
-  await page.locator("#search-items").getByRole("button", {name: /Definition Editing/}).click();
+  await graph.locator('.graph-element-card[data-name="Spot Purchase"] .graph-card-choice').click();
+  await graph.locator('.graph-card-focus[data-name="Spot Purchase"]').waitFor();
+  await graph.locator('.graph-element-card[data-path="src/runtime/purchase.ts"]').waitFor();
+  await page.locator('#concept-tree .tree-row.selected').filter({hasText: "Spot Purchase"}).waitFor();
+  assert.equal(await focused.count(), 0);
+  assert.equal(await graph.locator('.structure-card[data-name="Game Save"]').count(), 1);
+  const concept = page.locator("#concept-tree").getByRole("button", {name: "Game Save", exact: true});
+  await concept.dblclick();
+  await focused.waitFor();
+  assert.equal(await graph.getAttribute("data-graph-layout"), "hierarchical");
+  assert.equal(await graph.locator('.graph-element-card[data-path="src/runtime/purchase.ts"]').count(), 0);
+  await graph.locator('.graph-element-card[data-path="src/runtime/save.ts"]').waitFor();
+  await graph.locator('.structure-card[data-name="Spot Purchase"]').waitFor();
+  await tree.getByRole("button", {name: "Definition Editing", exact: true}).dblclick();
   await graph.locator('.graph-card-focus[data-name="Definition Editing"]').waitFor();
+  assert.equal(await graph.locator('.structure-card[data-name="Game Save"]').count(), 0);
+  await graph.locator('.structure-card[data-name="Game Runtime"]').waitFor();
+  await tree.getByRole("button", {name: "Game Save", exact: true}).waitFor();
+  const leftFile = tree.getByRole("button", {name: "working-copy.ts", exact: true}).first();
+  await leftFile.dblclick();
+  await graph.locator('.graph-card-focus[data-path="src/authoring/working-copy.ts"]').waitFor();
+  await page.locator("#source-inspector").getByRole("button", {name: /返回检查器|关闭源码/}).click();
   await click(page, "返回搜索汇总");
   assert.equal(await graph.getAttribute("data-graph-layout"), "projection");
   await page.locator("#search-items").getByRole("button", {name: /Game Save/}).click();
@@ -96,7 +125,7 @@ async function verify(page) {
   await click(source, "返回检查器");
   await view.getByRole("heading", {name: "Game Save", exact: true}).waitFor();
   assert.equal(await isFocused(page.getByRole("button", {name: "打开源码", exact: true})), true);
-  const savePath = view.getByRole("button", {name: /src\/runtime\/save\.ts/});
+  const savePath = view.getByRole("button", {name: /^src\/runtime\/save\.ts/});
   await savePath.click();
   await source.locator("#source-lines .source-line").first().waitFor();
   if (process.env.CODEGRAPH_SCREENSHOT) await page.screenshot({path: process.env.CODEGRAPH_SCREENSHOT});
@@ -124,6 +153,7 @@ async function verify(page) {
   await requested;
   await page.locator("#project-select").selectOption("other");
   release();
+  await page.locator("#nav-directory").click();
   await page.getByText("当前项目还没有节点。", {exact: true}).waitFor();
   await page.waitForResponse(response => response.url().endsWith("/api/inspect"), {timeout: 2000}).catch(() => {});
   assert.equal(await view.isHidden(), true);
@@ -147,6 +177,9 @@ async function verifyWorkMonitor(page) {
   await reader.getByText("未选择", {exact: true}).waitFor();
   await navigation.getByRole("button", {name: "查看任务组 作者数据包工程化与内容组织"}).click();
   await relations.getByText("暂无正式成员。").waitFor();
+  await navigation.getByRole("button", {name: "展开或收起 作者数据包工程化与内容组织", exact: true}).click();
+  await navigation.locator('[data-file-path="ai/initiatives/authoring-package/README.md"]').waitFor();
+  await navigation.locator('[data-file-path="ai/initiatives/authoring-package/initiative.json"]').waitFor();
   await reader.getByRole("button", {name: "游戏内数据包管理与验收", exact: true}).click();
   await reader.getByRole("heading", {name: "游戏内数据包管理与验收", exact: true}).first().waitFor();
   await reader.getByRole("button", {name: "Task 0482", exact: true}).click();
@@ -224,7 +257,7 @@ async function verifyWorkArchive(page) {
   await mode("不显示").click();
   assert.equal(await pick("archive_task::task-0021").count(), 0);
   await reader.getByRole("heading", {name: "自由历史正文", exact: true}).waitFor();
-  await reader.getByRole("button", {name: "在工作目录定位"}).click();
+  await page.locator("#work-locate").click();
   await pick("archive_task::task-0021").waitFor();
   assert.equal(await alpha.getAttribute("aria-expanded"), "true");
   assert.equal(await beta.getAttribute("aria-expanded"), "true");
@@ -292,7 +325,15 @@ async function verifyDirectoryRows(page) {
     assert.equal(await work.locator(".tree-state").first().isVisible(), width === 336);
     if (width === 150) {
       await groupGear.click();
-      await page.locator("#work-relations").getByText("暂无正式成员。").waitFor();
+      const relations = page.locator("#work-relations");
+      await relations.getByText("暂无正式成员。").waitFor();
+      assert.ok(await relations.getByRole("heading", {name: "成员 Task", exact: true}).evaluate(heading => {
+        const bounds = heading.getBoundingClientRect();
+        const viewport = heading.closest(".scroll-viewport").getBoundingClientRect();
+        const inspector = heading.closest("#node-inspector");
+        return Math.abs(bounds.left - inspector.getBoundingClientRect().left - inspector.clientLeft) < 1 &&
+          Math.abs(bounds.left - viewport.left) < 1 && Math.abs(bounds.right - viewport.right) < 1 && bounds.height >= 51;
+      }));
       assert.ok(await work.getByRole("button", {name: long}).evaluate(node => node.parentElement.classList.contains("selected")));
     }
   }
@@ -310,18 +351,33 @@ async function verifyWorkNavigation(page) {
   const tasks = tree.getByRole("button", {name: /task-0010/});
   const tab = page.getByRole("tab", {name: "Work Sample · task-0010", exact: true});
   const fixture = process.env.CODEGRAPH_WORK_SAMPLE;
+  const betaPath = "ai/initiatives/beta";
+  const prefetched = page.waitForResponse(response => response.url().endsWith("/api/initiative-tree") &&
+    response.request().postDataJSON()?.path === betaPath);
   await project.selectOption("work-sample");
+  const ribbon = page.locator("#workbench-toolbar").getByRole("group", {name: "工作阅读", exact: true});
+  const locate = ribbon.getByRole("button", {name: "在工作目录定位", exact: true});
+  const width = ribbon.getByRole("button", {name: "填满中栏", exact: true});
+  assert.equal(await locate.isDisabled(), true);
+  assert.equal(await width.isDisabled(), true);
+  await ribbon.evaluate(node => { window.workReadingRibbon = node; });
   await verifyDirectoryRows(page);
   await page.getByRole("button", {name: "工作目录", exact: true}).click();
   await alpha.waitFor();
-  assert.deepEqual(await tree.locator(":scope > div > ul > li [data-work-position]").evaluateAll(
+  assert.deepEqual(await tree.locator(".work-directory-body > ul > li [data-work-position]").evaluateAll(
     rows => rows.map(row => row.dataset.workPosition)),
   ["overview::", "task::task-0002", "initiative::alpha", "initiative::beta", "task::task-0100", "initiative::empty", "diagnostics::"]);
   assert.equal(await tasks.count(), 0);
+  assert.equal(await beta.getAttribute("aria-expanded"), "false");
+  const snapshot = await (await prefetched).json();
+  assert.ok(snapshot.directories[betaPath + "/a2-folder/nested"].some(entry => entry.path.endsWith("/guide.md")));
   await alpha.click();
   await tasks.first().click();
   await relations.getByRole("button", {name: "alpha", exact: true}).waitFor();
   await relations.getByRole("button", {name: "beta", exact: true}).waitFor();
+  assert.equal(await ribbon.evaluate(node => node === window.workReadingRibbon), true);
+  assert.equal(await reader.locator(".map-toolbar button").count(), 0);
+  assert.equal(await reader.locator(".map-toolbar .map-title-group h1").innerText(), "task-0010");
   const ownerToggle = relations.getByRole("button", {name: "展开或收起 alpha", exact: true});
   await relations.locator(".tree-row.selected").first().waitFor();
   assert.equal(await ownerToggle.getAttribute("aria-expanded"), "true");
@@ -338,7 +394,19 @@ async function verifyWorkNavigation(page) {
   const capsule = reader.getByRole("button", {name: "可读取笔记", exact: true});
   await capsule.waitFor();
   assert.equal(await capsule.getAttribute("title"), "ai/guide/reading-note.md");
+  const headingJump = reader.getByRole("button", {name: "跳到小节", exact: true});
+  const relatedTask = reader.getByRole("button", {name: "相关任务", exact: true});
+  await relatedTask.waitFor();
+  const pillColors = await Promise.all([capsule, headingJump, relatedTask].map(link => link.evaluate(node => {
+    const style = getComputedStyle(node);
+    return [node.dataset.wikiKind, style.backgroundColor, style.borderRadius, style.textDecorationLine];
+  })));
+  assert.deepEqual(pillColors.map(([kind, , radius, decoration]) => [kind, radius, decoration]),
+    [["note", "4px", "none"], ["heading", "4px", "none"], ["task", "4px", "none"]]);
+  assert.equal(new Set(pillColors.map(([, color]) => color)).size, 3);
+  assert.equal(await reader.getByText("不可读取笔记", {exact: true}).getAttribute("data-wiki-kind"), "reference");
   assert.equal(await reader.getByRole("button", {name: "不可读取笔记", exact: true}).count(), 0);
+  assert.equal(await reader.getByRole("link", {name: "外部链接", exact: true}).getAttribute("target"), "_blank");
   assert.equal(await reader.locator("header").getByText(/ai\/plan\//).count(), 0);
   const oldViewport = page.viewportSize();
   await page.setViewportSize({width: 2200, height: oldViewport.height});
@@ -349,13 +417,116 @@ async function verifyWorkNavigation(page) {
   });
   const centered = await geometry();
   assert.ok(centered.gap > 50);
-  await reader.getByRole("button", {name: "填满中栏", exact: true}).click();
+  await width.click();
+  assert.equal(await width.getAttribute("aria-pressed"), "true");
   const full = await geometry();
   assert.ok(full.width > centered.width && full.gap < centered.gap);
-  await reader.getByRole("button", {name: "限制宽度", exact: true}).click();
+  await width.click();
+  assert.equal(await width.getAttribute("aria-pressed"), "false");
+  await page.setViewportSize({width: oldViewport.width, height: 390});
+  const bodyViewport = reader.locator(".work-reader");
+  const bodyThumb = reader.locator(".scroll-thumb");
+  await bodyViewport.hover();
+  await expectThumbOpacity(bodyThumb, "1");
+  await dragScrollThumb(page, bodyThumb);
+  assert.ok(await bodyViewport.evaluate(node => node.scrollTop) > 0);
+  await page.mouse.move(0, 0);
+  await expectThumbOpacity(bodyThumb, "0");
+  assert.equal(await page.locator("#work-relations-scroll > .scroll-thumb").count(), 1);
   await page.setViewportSize(oldViewport);
+  await headingJump.click();
+  assert.equal(await reader.getByRole("heading", {name: "验收标题", exact: true}).evaluate(node => node === document.activeElement), true);
+  await relatedTask.click();
+  await page.getByRole("tab", {name: "Work Sample · task-0002", exact: true, selected: true}).waitFor();
+  await tab.click();
+  await reader.getByRole("table").waitFor();
   await capsule.click();
-  await page.locator("#source-inspector").getByText("已定位参考笔记").waitFor();
+  const noteTab = page.getByRole("tab", {name: "Work Sample · reading-note.md", exact: true});
+  await noteTab.and(page.getByRole("tab", {selected: true})).waitFor();
+  await reader.getByRole("heading", {name: "已定位参考笔记", exact: true}).waitFor();
+  await reader.getByRole("cell", {name: "未索引笔记", exact: true}).waitFor();
+  await reader.getByText("ai/guide/reading-note.md", {exact: true}).waitFor();
+  assert.equal(await page.locator("#work-relations-scroll").isVisible(), false);
+  assert.equal(await locate.isDisabled(), true);
+  assert.equal(await width.isEnabled(), true);
+  assert.equal(await alpha.getAttribute("aria-expanded"), "true");
+  const noteLinks = [
+    ["下一份笔记", "note", "Markdown 文档"], ["关联任务", "task", "Task"],
+    ["关联任务组", "initiative", "Initiative"], ["脚本文件", "file", "文件"],
+  ];
+  const styles = await Promise.all(noteLinks.map(async ([name, kind, description]) => {
+    const link = reader.getByRole("button", {name, exact: true});
+    await link.waitFor();
+    assert.equal(await link.getAttribute("data-wiki-kind"), kind);
+    assert.equal(await link.getAttribute("aria-description"), description);
+    const icon = link.locator(":scope > svg:first-child");
+    assert.equal(await icon.getAttribute("aria-hidden"), "true");
+    return link.evaluate(node => {
+      const style = getComputedStyle(node);
+      const iconStyle = getComputedStyle(node.querySelector("svg"));
+      const scale = value => Math.round(100 * parseFloat(value) / parseFloat(style.fontSize));
+      return [style.backgroundColor, style.borderRadius, style.textDecorationLine,
+        node.querySelector("svg path").getAttribute("d"), style.borderWidth, style.padding,
+        scale(style.lineHeight), scale(iconStyle.height), scale(iconStyle.verticalAlign)];
+    });
+  }));
+  assert.equal(new Set(styles.map(([color]) => color)).size, 4);
+  assert.equal(new Set(styles.map(([, , , icon]) => icon)).size, 4);
+  assert.ok(styles.every(([, radius, decoration, , border, padding, line, iconSize, iconAlignment]) =>
+    radius === "4px" && decoration === "none" && border === "0px" && padding === "0px 5px" &&
+    line === 150 && iconSize === 90 && iconAlignment === -12));
+  await reader.getByRole("button", {name: "关联任务组", exact: true}).click();
+  await page.getByRole("tab", {name: "Work Sample · alpha", exact: true, selected: true}).waitFor();
+  await noteTab.click();
+  await reader.getByRole("button", {name: "脚本文件", exact: true}).click();
+  await page.locator("#source-inspector").getByText(/测试其他类型文件/).waitFor();
+  await noteTab.click();
+  await reader.getByRole("button", {name: "关联任务", exact: true}).click();
+  await page.getByRole("tab", {name: "Work Sample · task-0002", exact: true, selected: true}).waitFor();
+  await noteTab.click();
+  await reader.getByRole("button", {name: "下一份笔记", exact: true}).click();
+  await page.getByRole("tab", {name: "Work Sample · follow-up.MD", exact: true, selected: true}).waitFor();
+  const destination = reader.getByRole("heading", {name: "相关阅读", exact: true});
+  await destination.waitFor();
+  assert.equal(await destination.evaluate(node => node === document.activeElement), true);
+  await reader.getByText("第二页末尾。", {exact: true}).waitFor();
+  assert.equal(await reader.getByRole("button", {name: "继续读取", exact: true}).isVisible(), false);
+
+  let allowMarkdownCheck;
+  const markdownCheck = new Promise(resolve => { allowMarkdownCheck = resolve; });
+  const isCachedCheck = body => body?.path === "ai/guide/reading-note.md" && Boolean(body.version);
+  const pauseMarkdownCheck = async route => {
+    const body = route.request().postDataJSON();
+    if (isCachedCheck(body)) await markdownCheck;
+    await route.continue();
+  };
+  await page.route("**/api/markdown", pauseMarkdownCheck);
+  const checked = page.waitForResponse(response => response.url().endsWith("/api/markdown") &&
+    isCachedCheck(response.request().postDataJSON()));
+  try {
+    await noteTab.click();
+    await reader.getByRole("heading", {name: "已定位参考笔记", exact: true}).waitFor();
+  } finally {
+    allowMarkdownCheck();
+    await checked;
+    await page.unroute("**/api/markdown", pauseMarkdownCheck);
+  }
+  const notePath = path.join(fixture, "ai/guide/reading-note.md");
+  const originalNote = await readFile(notePath);
+  const noteId = await noteTab.getAttribute("id");
+  try {
+    await writeFile(notePath, "# 磁盘更新后的笔记\n");
+    await reader.getByRole("heading", {name: "磁盘更新后的笔记", exact: true}).waitFor();
+    await rename(notePath, notePath + ".moved");
+    try {
+      await reader.getByText(/路径不存在/).waitFor();
+      assert.equal(await noteTab.getAttribute("id"), noteId);
+    } finally {
+      await rename(notePath + ".moved", notePath);
+    }
+  } finally {
+    await writeFile(notePath, originalNote);
+  }
   await tab.click();
   await reader.getByRole("table").waitFor();
   const firstTabId = await tab.getAttribute("id");
@@ -364,26 +535,45 @@ async function verifyWorkNavigation(page) {
   assert.equal(await tab.count(), 1);
   assert.equal(await tasks.nth(1).getAttribute("aria-current"), "true");
   await page.locator("#nav-directory").click();
-  await reader.getByRole("button", {name: "在工作目录定位"}).click();
+  await locate.click();
   await tasks.nth(1).waitFor();
   assert.equal(await alpha.getAttribute("aria-expanded"), "true");
   assert.equal(await beta.getAttribute("aria-expanded"), "true");
   await tree.getByRole("button", {name: "公开 Focus", exact: true}).click();
   await reader.getByText("未选择", {exact: true}).waitFor();
+  assert.equal(await locate.isDisabled(), true);
+  assert.equal(await width.isEnabled(), true);
 
   const oldPath = path.join(fixture, "ai/plan/task-0010-work.md");
   const newPath = path.join(fixture, "ai/plan/task-0010-moved.md");
   await rename(oldPath, newPath);
   await writeFile(newPath, "# 更新后的正文\n状态：已完成\n");
   await writeFile(path.join(fixture, "ai/initiatives/focus.json"), '{"initiative":"beta","task":"task-0010"}');
-  await page.getByRole("button", {name: "重读项目", exact: true}).click();
   await relations.getByRole("button", {name: "beta", exact: true}).waitFor();
   await tab.click();
   await reader.getByText(/已完成 · task-0010 · ai\/plan\/task-0010-moved.md/).waitFor();
   assert.equal(await tab.getAttribute("id"), firstTabId);
-  await reader.getByRole("button", {name: "在工作目录定位"}).click();
+  await locate.click();
   await tree.locator('[data-work-position="task:beta:task-0010"][aria-current="true"]').waitFor();
   assert.equal(await tasks.nth(1).getAttribute("aria-current"), "true");
+
+  const item = name => tree.locator(`[data-file-path="${betaPath}/${name}"]`);
+  await item("z-intro.md").waitFor();
+  const rootNames = await item("z-intro.md").evaluate(node =>
+    [...node.closest("ul").querySelectorAll(":scope > li > .tree-row > [data-file-path]")]
+      .map(row => row.dataset.filePath.split("/").at(-1)));
+  assert.deepEqual(rootNames, ["a2-folder", "a10-folder", "z-folder", "initiative.json", "part2.md", "part10.md", "README.md", "z-intro.md"]);
+  await item("a2-folder").click();
+  await item("a2-folder/nested").click();
+  await item("a2-folder/nested/guide.md").click();
+  await reader.getByRole("heading", {name: "Initiative 目录正文", exact: true}).waitFor();
+  assert.equal(await item("a2-folder/nested/guide.md").getAttribute("aria-current"), "true");
+  await writeFile(path.join(fixture, betaPath, "a2-folder", "new.txt"), "文件目录独立刷新");
+  await item("a2-folder/new.txt").waitFor();
+  await item("a2-folder/nested/guide.md").waitFor();
+  assert.equal(await item("a2-folder/nested/guide.md").getAttribute("aria-current"), "true");
+  await tab.click();
+  await reader.getByText(/已完成 · task-0010/).waitFor();
 
   let release;
   const paused = new Promise(resolve => { release = resolve; });
@@ -407,7 +597,16 @@ async function verifyWorkNavigation(page) {
   await project.selectOption("work-sample");
   await tab.click();
   await reader.getByText(/已完成 · task-0010/).waitFor();
-  await unlink(newPath);
+  // A displaced read can still be closing its file handle on Windows.
+  for (let attempt = 0;; attempt++) {
+    try {
+      await unlink(newPath);
+      break;
+    } catch (error) {
+      if (error.code !== "EBUSY" || attempt === 10) throw error;
+      await pause(30);
+    }
+  }
   await page.getByRole("button", {name: "重读项目", exact: true}).click();
   await reader.getByText(/工作项已缺失/).waitFor();
   assert.equal(await tab.getAttribute("id"), firstTabId);
@@ -418,6 +617,21 @@ async function verifyWorkNavigation(page) {
   assert.equal(await tab.getAttribute("id"), firstTabId);
   await page.reload();
   console.log("Verified mixed work directory, multi-group tab reuse, explicit locating, live refresh and stale-response isolation.");
+}
+
+async function expectThumbOpacity(thumb, opacity) {
+  await thumb.page().waitForFunction(([element, value]) => getComputedStyle(element).opacity === value,
+    [await thumb.elementHandle(), opacity]);
+}
+
+async function dragScrollThumb(page, thumb) {
+  const box = await thumb.boundingBox();
+  assert.ok(box);
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + 65, {steps: 5});
+  await page.mouse.up();
 }
 
 async function verifyWorkbench(page) {
@@ -538,14 +752,21 @@ async function verifyWorkbench(page) {
   assert.equal(await toolbar.evaluate(node => node.offsetHeight), expanded);
 
   await page.setViewportSize({width: 1420, height: 560});
-  const thumb = page.locator(".directory-thumb");
+  const thumb = page.locator(".directory-scroll > .scroll-thumb");
+  await branch.click();
+  await branch.click();
+  await tree.getByRole("button", {name: "Project Registry", exact: true}).waitFor();
   await tree.hover();
   await thumb.waitFor();
-  const thumbGrip = await thumb.boundingBox();
-  await page.mouse.move(thumbGrip.x + 3, thumbGrip.y + 12);
-  await page.mouse.down();
-  await page.mouse.move(thumbGrip.x + 3, thumbGrip.y + 65, {steps: 5});
-  await page.mouse.up();
+  await expectThumbOpacity(thumb, "1");
+  await page.mouse.move(0, 0);
+  assert.ok(await branch.evaluate(node => node === document.activeElement));
+  await expectThumbOpacity(thumb, "0");
+  await page.keyboard.press("Tab");
+  assert.ok(await tree.evaluate(node => node.contains(document.activeElement)));
+  await expectThumbOpacity(thumb, "1");
+  await tree.hover();
+  await dragScrollThumb(page, thumb);
   const position = await tree.evaluate(node => node.scrollTop);
   assert.ok(position > 0);
   if (process.env.CODEGRAPH_WORKBENCH_SCREENSHOT) {
@@ -608,6 +829,8 @@ async function verifyFileDirectory(page) {
   await reverse.getByText(/文件覆盖/).waitFor();
   assert.equal(await reverse.getByRole("button", {name: "关键", exact: true}).getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("#node-inspector").isVisible(), false);
+  assert.equal(await page.locator("#workbench-toolbar #work-locate").isDisabled(), true);
+  assert.equal(await page.locator("#workbench-toolbar #work-width").isDisabled(), true);
   const coverage = await reverse.getByText(/文件覆盖/).innerText();
   const folderTab = tabs.getByRole("tab", {name: /DemoGame · src/});
   await reverse.getByRole("button", {name: "全开", exact: true}).click();
@@ -667,15 +890,213 @@ async function verifyFileDirectory(page) {
   await page.getByRole("button", {name: "查看项目根文件", exact: true}).click();
   await reverse.getByRole("heading", {name: "文件夹反查", exact: true}).waitFor();
   await reverse.getByText(/文件覆盖/).waitFor();
-  await tree.getByRole("button", {name: "README.md", exact: true}).click();
+  const readme = tree.getByRole("button", {name: "README.md", exact: true});
+  await tree.getByRole("button", {name: "查看关联概念 README.md", exact: true}).click();
   const emptyFile = reverse.locator('.graph-element-card[data-kind="File"] .graph-card-choice');
   await emptyFile.press("Enter");
   await reverse.getByText("未找到与此文件关联的工程节点。", {exact: true}).waitFor();
   assert.equal(await tabs.getByRole("tab", {selected: true}).innerText().then(text => text.includes("README.md")), true);
+  await readme.click();
+  const reader = page.getByRole("region", {name: "Markdown 正文", exact: true});
+  await reader.getByText("README.md", {exact: true}).waitFor();
+  assert.equal(await reverse.isVisible(), false);
+  assert.equal(await sourceFolder.getAttribute("aria-expanded"), "true");
   await project.selectOption("other");
   await tree.getByText("此目录为空。").waitFor();
   assert.equal(await world.count(), 0);
+  await project.selectOption("demo");
+  await world.waitFor();
+  assert.equal(await sourceFolder.getAttribute("aria-expanded"), "true");
   console.log("Verified local file explorer, folder actions, retry and toast, path boundaries, and pagination.");
+}
+
+async function verifyConceptFiles(page) {
+  const projects = page.locator("#project-select");
+  const tree = page.locator("#concept-tree");
+  const expand = name => tree.getByRole("button", {name: "展开或收起 " + name, exact: true}).click();
+  const leaf = tree.getByRole("button", {name: "展开或收起 Definition Editing", exact: true});
+  const branch = leaf.locator("xpath=../..");
+  const file = path => branch.locator('.tree-row[data-type="File"][data-path="' + path + '"]');
+  const route = async request => {
+    const args = request.request().postDataJSON();
+    if (args?.name === "Definition Editing" && args.view === "files") {
+      return request.continue({postData: {...args, limit: 1}});
+    }
+    return request.continue();
+  };
+  await page.route("**/api/inspect", route);
+  try {
+    await projects.selectOption("demo");
+    await expand("Authoring");
+    await expand("Working Copy");
+    await expand("Definition Editing");
+    await file("src/authoring/edit.ts").waitFor();
+    const more = branch.getByRole("button", {name: "更多源码", exact: true});
+    assert.equal(await file("src/authoring/working-copy.ts").count(), 0);
+    await more.click();
+    await file("src/authoring/working-copy.ts").waitFor();
+    await expand("PackWorkingCopy");
+    const copies = tree.locator('.tree-row[data-type="File"][data-path="src/authoring/working-copy.ts"]');
+    await copies.nth(1).waitFor();
+    assert.equal(await copies.count(), 2);
+    const right = page.locator("#node-inspector");
+    const source = page.locator("#source-inspector");
+    const layout = page.locator("#layout-select");
+    const inspector = page.locator("#concept-inspector");
+    const graph = page.locator("#graph-nodes");
+    await layout.selectOption("browse");
+    const concept = branch.getByRole("button", {name: "Definition Editing", exact: true});
+    await concept.click();
+    await concept.and(tree.locator('[aria-current="true"]')).waitFor();
+    assert.equal(await right.isVisible(), false);
+    assert.ok(await concept.evaluate(node => node === document.activeElement));
+    await branch.getByRole("button", {name: "展开并定位 Definition Editing", exact: true}).click();
+    await graph.locator('.graph-card-focus[data-name="Definition Editing"]').waitFor();
+    const title = inspector.getByRole("heading", {name: "Definition Editing", exact: true});
+    await title.waitFor();
+    assert.ok(await title.evaluate(node => node === document.activeElement));
+
+    const open = file("src/authoring/working-copy.ts").getByRole("button", {name: "working-copy.ts", exact: true});
+    await open.click();
+    assert.equal(await open.getAttribute("aria-current"), "true");
+    assert.equal(await source.isVisible(), false);
+    assert.equal(await graph.locator('.graph-card-focus[data-path="src/authoring/working-copy.ts"]').count(), 0);
+    await open.click();
+    await page.locator("#source-lines .source-line").first().waitFor();
+    assert.equal(await page.locator('#source-form input[name="path"]').inputValue(), "src/authoring/working-copy.ts");
+    await graph.locator('.graph-card-focus[data-path="src/authoring/working-copy.ts"]').waitFor();
+    const mappings = source.locator("#source-mapping-items");
+    const currentMapping = name => mappings.getByRole("button", {name: new RegExp("^" + name)})
+      .and(mappings.locator('[aria-current="true"]'));
+    await currentMapping("Definition Editing").waitFor();
+    await page.locator("#source-close").click();
+    assert.ok(await open.evaluate(node => node === document.activeElement));
+    await copies.nth(1).getByRole("button", {name: "working-copy.ts", exact: true}).dblclick();
+    await currentMapping("PackWorkingCopy").waitFor();
+    await page.locator("#source-close").click();
+    await expand("Definition Editing");
+    assert.equal(await file("src/authoring/edit.ts").isVisible(), false);
+    await expand("Definition Editing");
+    await projects.selectOption("other");
+    await projects.selectOption("demo");
+    await file("src/authoring/working-copy.ts").waitFor();
+    await copies.nth(1).waitFor();
+    assert.equal(await copies.count(), 2);
+  } finally {
+    await page.unroute("**/api/inspect", route);
+  }
+  console.log("Verified concept directory selection, explicit three-pane locating, exact shared-file mapping, and retained file pagination.");
+}
+
+async function openConceptBranch(tree, name) {
+  const toggle = tree.getByRole("button", {name: "展开或收起 " + name, exact: true});
+  if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
+}
+
+async function verifyDirectoryLocation(page) {
+  const projects = page.locator("#project-select");
+  const tree = page.locator("#concept-tree");
+  const inspector = page.locator("#concept-inspector");
+  const toggle = name => tree.getByRole("button", {name: "展开或收起 " + name, exact: true});
+  const file = name => tree.locator('.tree-row[data-type="File"][data-path="src/authoring/' + name + '"]');
+  const locate = name => inspector.getByRole("button", {name: "在概念目录定位 src/authoring/" + name, exact: true});
+  const size = page.viewportSize();
+  await page.setViewportSize({width: size.width, height: 430});
+  await projects.selectOption("other");
+  await projects.selectOption("demo");
+  await page.locator("#nav-directory").click();
+  for (const name of ["Content", "Game Runtime"]) {
+    if (await toggle(name).getAttribute("aria-expanded") === "false") await toggle(name).click();
+  }
+  const checkPeers = async () => {
+    for (const name of ["Content", "Game Runtime"]) {
+      assert.equal(await toggle(name).getAttribute("aria-expanded"), "true");
+    }
+  };
+  if (await toggle("Authoring").getAttribute("aria-expanded") === "true") await toggle("Authoring").click();
+  const parent = page.locator("#navigator-grip");
+  await parent.press("Home");
+  const filesPage = route => {
+    const args = route.request().postDataJSON();
+    return args?.name === "Definition Editing" && args.view === "files"
+      ? route.continue({postData: {...args, limit: 1}}) : route.continue();
+  };
+  await page.route("**/api/inspect", filesPage);
+  await page.locator("#concept-search").fill("Definition Editing");
+  await page.locator("#concept-search-form").getByRole("button", {name: "搜索", exact: true}).click();
+  await page.locator("#search-items").getByRole("button", {name: /Definition Editing/}).click();
+  await locate("working-copy.ts").click();
+  await file("working-copy.ts").and(tree.locator(".tree-row.selected")).first().waitFor();
+  await page.locator('#graph-nodes .graph-card-focus[data-path="src/authoring/working-copy.ts"]').waitFor();
+  assert.equal(await page.locator('#graph-nodes .graph-element-card[data-path="src/authoring/edit.ts"]').count(), 1);
+  await checkPeers();
+  assert.ok(await locate("working-copy.ts").evaluate(node => node === document.activeElement));
+  const centered = await file("working-copy.ts").and(tree.locator(".tree-row.selected")).evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    const tree = node.closest("#concept-tree");
+    const height = tree.clientHeight;
+    const center = (bounds.top + bounds.bottom) / 2 - tree.getBoundingClientRect().top;
+    return center >= 0 && center <= height && (center >= 0.3 * height && center <= 0.7 * height ||
+      tree.scrollTop < 1 || tree.scrollHeight - height - tree.scrollTop < 1);
+  });
+  assert.ok(centered);
+
+  let release, held, sent;
+  const paused = new Promise(resolve => { release = resolve; });
+  const firstRequest = new Promise(resolve => { held = resolve; });
+  const firstDelivered = new Promise(resolve => { sent = resolve; });
+  let first = true;
+  const delay = async route => {
+    if (!first) return route.continue();
+    first = false;
+    held();
+    const response = await route.fetch();
+    await paused;
+    await route.fulfill({response});
+    sent();
+  };
+  await page.route("**/api/hierarchy-paths", delay);
+  try {
+    await locate("working-copy.ts").click();
+    await firstRequest;
+    await locate("edit.ts").click();
+    await file("edit.ts").and(tree.locator(".tree-row.selected")).waitFor();
+    await page.locator('#graph-nodes .graph-card-focus[data-path="src/authoring/edit.ts"]').waitFor();
+  } finally {
+    release();
+  }
+  await firstDelivered;
+  await page.unroute("**/api/hierarchy-paths", delay);
+  assert.ok(await file("edit.ts").and(tree.locator(".tree-row.selected")).isVisible());
+  assert.ok(await page.locator('#graph-nodes .graph-card-focus[data-path="src/authoring/edit.ts"]').isVisible());
+  await page.route("**/api/hierarchy-paths", route => route.fulfill({json: {
+    ok: false, error: "name_not_found", message: "定位目标已删除。",
+  }}));
+  await locate("working-copy.ts").click();
+  await page.getByText("定位目标已删除。", {exact: true}).waitFor();
+  assert.ok(await file("edit.ts").and(tree.locator(".tree-row.selected")).isVisible());
+  await page.unroute("**/api/hierarchy-paths");
+
+  const previousTab = await page.getByRole("tab", {selected: true}).getAttribute("id");
+  await page.locator("#instance-new").click();
+  await page.locator("#workspace[aria-busy='false']").waitFor();
+  await checkPeers();
+  assert.ok(await file("edit.ts").and(tree.locator(".tree-row.selected")).isVisible());
+  await page.locator("#" + previousTab).click();
+  await page.locator("#workspace[aria-busy='false']").waitFor();
+  await checkPeers();
+
+  await projects.selectOption("other");
+  await projects.selectOption("demo");
+  await file("edit.ts").and(tree.locator(".tree-row.selected")).waitFor();
+  await checkPeers();
+  await page.reload();
+  await projects.selectOption("demo");
+  await file("edit.ts").and(tree.locator(".tree-row.selected")).waitFor();
+  await checkPeers();
+  await page.setViewportSize(size);
+  await page.unroute("**/api/inspect", filesPage);
+  console.log("Verified additive left-tree locating, centering, focus, stale intents, missing targets and project/session restoration.");
 }
 
 async function verifyBrowseInstances(page) {
@@ -690,8 +1111,8 @@ async function verifyBrowseInstances(page) {
   await project.selectOption("demo");
   const startup = tabs.getByRole("tab", {name: "AronaClicker", exact: true});
   if (await startup.count()) await startup.press("Delete");
-  await click(tree, "展开或收起 Authoring");
-  await click(tree, "展开或收起 Working Copy");
+  await openConceptBranch(tree, "Authoring");
+  await openConceptBranch(tree, "Working Copy");
   await click(tree, "Definition Editing");
   await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
   await click(page, "关系调查");
@@ -839,6 +1260,7 @@ async function verifyBrowseInstances(page) {
     return cache.get("a").x === 1 && !cache.get("b") && cache.get("c").x === 3 && !cache.get("large");
   }), true);
   await project.selectOption("galhcg");
+  await page.locator("#nav-directory").click();
   await click(tree, "MCP and Browser Consumers");
   await view.getByRole("heading", {name: "MCP and Browser Consumers", exact: true}).waitFor();
   const childMore = view.locator('[data-inspect-more="children"]');
@@ -876,8 +1298,6 @@ async function verifyStructure(page) {
   assert.equal(await health.getByRole("button", {name: "继续检查"}).count(), 0);
   await attention.click();
   await page.locator("#concept-inspector").getByRole("heading", {name: "MCP and Browser Consumers"}).waitFor();
-  assert.equal(await stage.locator(".structure-card").count(), 13);
-  await box("GALHCG").getByRole("button", {name: "更多顶层模块"}).click();
   await box("Sample 09").waitFor();
   assert.equal(await stage.locator(".structure-card").count(), 16);
   assert.equal(await stage.locator(".structure-toggle").count(), 0);
@@ -922,14 +1342,15 @@ async function verifyStructure(page) {
     await page.screenshot({path: process.env.CODEGRAPH_STRUCTURE_SCREENSHOT});
   }
 
-  const shared = stage.locator('.structure-card[data-path="src/project_preview/codegraph/store.py"]');
+  const storeFiles = stage.locator('.structure-card[data-path="src/project_preview/codegraph/store.py"]');
+  const shared = storeFiles.first();
   await shared.waitFor();
   const firstPlacement = await shared.getAttribute("data-position");
   assert.equal(await shared.getAttribute("data-kind"), "File");
   await choice("SQLite Store").click();
   await box(longName).waitFor({state: "detached"});
   await shared.waitFor();
-  assert.equal(await shared.count(), 1);
+  assert.equal(await storeFiles.count(), 1);
   assert.notEqual(await shared.getAttribute("data-position"), firstPlacement);
   await shared.locator(".graph-card-choice").click();
   await page.locator("#source-inspector").waitFor();
@@ -978,8 +1399,14 @@ async function verifyStructure(page) {
   const view = await position();
   assert.ok(view[0] > 160 && view[1] > 240);
   await page.getByRole("button", {name: "关系调查", exact: true}).click();
-  await stage.getByRole("button", {name: /Project Registry.*调查中心/}).waitFor();
-  assert.deepEqual(await position(), view);
+  const investigation = stage.getByRole("button", {name: /Project Registry.*调查中心/});
+  await investigation.waitFor();
+  assert.notDeepEqual(await position(), view);
+  assert.ok(await investigation.evaluate(node => {
+    const card = node.getBoundingClientRect();
+    const stage = node.closest("#graph-stage").getBoundingClientRect();
+    return card.left < stage.right && card.right > stage.left && card.top < stage.bottom && card.bottom > stage.top;
+  }));
   await page.getByRole("button", {name: "返回项目结构", exact: true}).click();
   await box(longName).waitFor();
   assert.deepEqual(await position(), view);
@@ -1038,7 +1465,6 @@ async function verifyStructure(page) {
   await page.unroute("**/api/inspect");
   await branch.getByRole("button", {name: "重试"}).click();
   await box("Shared Requests").waitFor();
-  await branch.getByRole("button", {name: "更多子项", exact: true}).click();
   await box("Z Sample 17").waitFor();
   assert.deepEqual(await Promise.all([geometry(first), geometry(second)]), collapsed);
   assert.equal(await box("Project Registry").count(), 0);
@@ -1080,13 +1506,18 @@ async function verifyStructure(page) {
     return name === "Discovery and Source" && view === "children";
   });
   release();
-  await response;
+  await (await response).finished();
+  assert.equal(await box("Concept Cards").count(), 0);
   assert.equal(await choice("Discovery and Source").getAttribute("aria-expanded"), "false");
+  assert.equal(await choice(second).getAttribute("aria-expanded"), "true");
+  await choice("Discovery and Source").click();
+  await box("Concept Cards").waitFor();
+  assert.equal(await box("Graph Health").count(), 0);
   await go("other");
   await box("Other").getByText("暂无模块").waitFor();
   assert.equal(await stage.locator(".structure-card").count(), 1);
   await page.unroute("**/api/inspect");
-  console.log("Verified fishbone structure, compact cards, sibling folding, and revision recovery.");
+  console.log("Verified ordered full structure, one expanded branch per level, late branch loading, and revision recovery.");
 }
 
 async function mcp(name, args) {
@@ -1113,8 +1544,9 @@ async function verifyEdits(page) {
   const view = page.locator("#concept-inspector");
   const dialog = page.getByRole("dialog");
   const click = (host, name) => host.getByRole("button", {name, exact: true}).click();
-  await click(tree, "展开或收起 Authoring");
-  await click(tree, "展开或收起 Working Copy");
+  await page.locator("#nav-directory").click();
+  await openConceptBranch(tree, "Authoring");
+  await openConceptBranch(tree, "Working Copy");
   await click(tree, "Definition Editing");
   await view.getByRole("heading", {name: "Definition Editing", exact: true}).waitFor();
   await click(page, "关系调查");
@@ -1169,6 +1601,12 @@ async function verifyEdits(page) {
   await dialog.getByText("核对影响后确认提交。", {exact: true}).waitFor();
   await click(dialog, "确认提交");
   await view.getByRole("heading", {name: "Definition Authoring", exact: true}).waitFor();
+  const movedBranch = tree.getByRole("button", {name: "展开或收起 Definition Authoring", exact: true});
+  const movedFiles = movedBranch.locator("xpath=../..");
+  const contentToggle = tree.getByRole("button", {name: "展开或收起 Content", exact: true});
+  if (await contentToggle.getAttribute("aria-expanded") === "false") await contentToggle.click();
+  if (await movedBranch.getAttribute("aria-expanded") === "false") await movedBranch.click();
+  await movedFiles.getByRole("button", {name: "edit.ts", exact: true}).waitFor();
   assert.equal((await mcp("graph_inspect", {name: "Definition Authoring"})).parent, "Content");
   await click(view, "编辑节点");
   await dialog.getByLabel("正式名", {exact: true}).fill("Payment Editor");
@@ -1184,18 +1622,20 @@ async function verifyEdits(page) {
   await dialog.getByText(/路径不能包含/).waitFor();
   await dialog.getByLabel("源码路径").fill("README.md");
   await click(dialog, "提交");
-  await view.getByRole("button", {name: /README.md/}).waitFor();
-  const mappingActions = view.getByRole("button", {name: /README.md/}).locator("xpath=following-sibling::*[1]");
+  const readmeMapping = view.getByRole("button", {name: /^README\.md/});
+  await readmeMapping.waitFor();
+  await movedFiles.getByRole("button", {name: "README.md", exact: true}).waitFor();
+  const mappingActions = readmeMapping.locator("xpath=following-sibling::*[1]");
   await click(mappingActions, "编辑映射");
   assert.equal(await dialog.getByLabel("源码路径").inputValue(), "README.md");
   await click(dialog, "取消");
   assert.equal(await mappingActions.getByRole("button", {name: "编辑映射", exact: true})
     .evaluate(node => node === document.activeElement), true);
 
-  await view.getByRole("button", {name: /README.md/}).locator("xpath=following-sibling::*[1]")
-    .getByRole("button", {name: "解绑源码", exact: true}).click();
+  await mappingActions.getByRole("button", {name: "解绑源码", exact: true}).click();
   await click(dialog, "提交");
-  await view.getByRole("button", {name: /README.md/}).waitFor({state: "detached"});
+  await readmeMapping.waitFor({state: "detached"});
+  await movedFiles.getByRole("button", {name: "README.md", exact: true}).waitFor({state: "detached"});
   await click(view, "添加关系");
   await dialog.getByLabel("终点正式名").fill("Game Save");
   await click(dialog, "提交");
@@ -1291,7 +1731,7 @@ async function verifyHealth(page) {
     await byPath();
     await dialog.getByText(/PaymentOptionDef · 文件缺失/).waitFor();
     await click(dialog, "关闭");
-    assert.equal(await view.getByRole("button", {name: /src\/contracts\/world.ts/}).isVisible(), true);
+    assert.equal(await view.getByRole("button", {name: /^src\/contracts\/world\.ts/}).isVisible(), true);
     await click(view, "显式复核");
     await click(dialog, "记录本次复核");
     await dialog.getByText(/未能捕获完整文件基线/).waitFor();

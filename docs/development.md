@@ -18,7 +18,8 @@ $env:PYTHONPATH = 'src'
 | --- | --- |
 | 目录行、图标、焦点与拖拽控件 | [workbench-controls.js](../src/project_preview/static/workbench-controls.js) |
 | 图卡片、测量、连线、视口、搜索及反查共用的路径场景 | [graph-renderer.js](../src/project_preview/static/graph-renderer.js) |
-| 工程目录、结构图、层级聚焦与观察图的场景装配 | [graph-view.js](../src/project_preview/static/graph-view.js) |
+| 概念目录、项目级展开记忆和路径定位 | [concept-directory.js](../src/project_preview/static/concept-directory.js) |
+| 结构图、层级聚焦与观察图的场景装配 | [graph-view.js](../src/project_preview/static/graph-view.js) |
 | 侧栏宽度、折叠、把手及工具栏尺寸 | [workbench-layout.js](../src/project_preview/static/workbench-layout.js) |
 | 项目请求、浏览实例和目录轨道协调 | [codegraph-workspace.js](../src/project_preview/static/codegraph-workspace.js) |
 

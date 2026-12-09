@@ -21,6 +21,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
   let savedPath = "";
   let nextLine = null;
   let mappingNext = null;
+  let mappingName;
   let matchQuery = null;
   let returnPoint = null;
   let requestSymbol = "";
@@ -48,6 +49,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
       if (!data || own !== mappingSequence) return;
       for (const row of data.mappings) {
         const entry = button(row.name, () => void select(row.name), "codegraph-entry");
+        if (row.name === mappingName) entry.setAttribute("aria-current", "true");
         entry.append(element("small", "", [row.roles.join(" · "), row.symbols.join(" · "), row.note]
           .filter(Boolean).join("\n")));
         mappingItems.append(entry);
@@ -62,6 +64,20 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
       if (!mappingNext) mappingMore.hidden = true;
     } finally {
       if (own === mappingSequence) mappingMore.disabled = false;
+    }
+  }
+
+  async function openMappings() {
+    const owner = returnPoint;
+    mappings.hidden = false;
+    mappingToggle.setAttribute("aria-expanded", "true");
+    mappingToggle.textContent = "收起关联概念";
+    await readMappings();
+    while (returnPoint === owner && !mappings.hidden && mappingNext && mappingName &&
+      !mappingItems.querySelector('[aria-current="true"]')) {
+      const [offset, revision] = mappingNext;
+      await readMappings(offset, revision);
+      if (mappingNext?.[0] === offset) break;
     }
   }
 
@@ -126,7 +142,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
   }
 
   function open(path = "", symbol = "", {origin = document.activeElement, resume = null,
-    startLine, focus = true} = {}) {
+    startLine, focus = true, mapping} = {}) {
     returnPoint = {origin, resume, top: returnPoint?.top ?? scroll.scrollTop};
     updateCloseLabel();
     host.hidden = false;
@@ -135,10 +151,12 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
     form.elements.path.value = path;
     form.elements.symbol.value = symbol;
     matchQuery = null;
+    mappingName = mapping;
     matchBack.hidden = true;
     if (path) {
       if (focus) get("#source-title").focus({preventScroll: true});
-      return load(path, symbol, startLine);
+      const reading = load(path, symbol, startLine);
+      return mapping ? Promise.all([reading, openMappings()]) : reading;
     } else {
       sequence++;
       status.textContent = "";
@@ -164,6 +182,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
     status.textContent = "";
     form.reset();
     savedPath = "";
+    mappingName = null;
     nextLine = null;
     matchQuery = null;
     matchBack.hidden = lines.hidden = more.hidden = true;
@@ -185,7 +204,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
       path: savedPath, symbol: requestSymbol, anchor, matchQuery,
       pathInput: form.elements.path.value, symbolInput: form.elements.symbol.value,
       inspectorTop: returnPoint.top, top: scroll.scrollTop, left: lines.scrollLeft,
-      mappings: !mappings.hidden,
+      mappings: !mappings.hidden, mappingName,
     };
   }
 
@@ -200,10 +219,8 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
     matchQuery = saved.matchQuery;
     matchBack.hidden = !matchQuery;
     if (saved.mappings && saved.path) {
-      mappings.hidden = false;
-      mappingToggle.setAttribute("aria-expanded", "true");
-      mappingToggle.textContent = "隐藏关联概念";
-      await readMappings();
+      mappingName = saved.mappingName;
+      await openMappings();
     }
     if (live() && returnPoint === owner) {
       scroll.scrollTop = saved.top;
@@ -214,6 +231,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
   form.addEventListener("submit", event => {
     event.preventDefault();
     matchQuery = null;
+    mappingName = null;
     matchBack.hidden = true;
     void load(form.elements.path.value, form.elements.symbol.value);
   });
@@ -230,10 +248,7 @@ export function sourceView(call, {select, fallbackFocus, closeLabel}) {
   mappingToggle.setAttribute("aria-expanded", "false");
   mappingToggle.addEventListener("click", () => {
     if (!mappings.hidden) { clearMappings(); return; }
-    mappings.hidden = false;
-    mappingToggle.textContent = "收起关联概念";
-    mappingToggle.setAttribute("aria-expanded", "true");
-    void readMappings();
+    void openMappings();
   });
   mappingMore.addEventListener("click", () => { if (mappingNext) void readMappings(...mappingNext); });
   back.addEventListener("click", () => reset(true));

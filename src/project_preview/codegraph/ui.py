@@ -17,10 +17,11 @@ from .paths import ProjectPaths, _path_error, resolve_path, stored_file_path
 from .protocol import Closed, Limit, Name, Offset, PathValue, ProjectId, invoke
 from .query import MAX_OUTPUT_BYTES, json_size, page
 from .store import CodeGraphError
+from .ui_reading import browse_reading, initiative_tree, markdown_document
 
 
 ASSETS = {"app.css", "codegraph.css", "codegraph-workspace.js", "graph-view.js", "source-view.js",
-          "workbench-controls.js", "graph-renderer.js", "workbench-layout.js",
+          "workbench-controls.js", "graph-renderer.js", "workbench-layout.js", "concept-directory.js",
           "graph-editor.js", "graph-health.js", "browse-instances.js", "file-directory.js", "file-reverse.js",
           "work-monitor.js", "work-markdown.js", "markdown-it.min.js"}
 ROUTES = {"/api/" + name: "graph_" + name for name in ("project", "search", "inspect", "read", "edit", "health")}
@@ -182,17 +183,21 @@ def make_handler(projects: Projects, token: str, *, dev: bool = False):
     def dispatch(path: str, body: dict) -> dict:
         if path == "/api/projects" and not body:
             return {"ok": True, "projects": [
-                {key: project[key] for key in ("project_id", "name")} for project in projects.list()
+                {key: project[key] for key in ("project_id", "name", "root")} for project in projects.list()
             ]}
         if path == "/api/directory":
             return browse_directory(projects, body)
+        if path == "/api/initiative-tree":
+            return browse_reading(projects, body, initiative_tree)
+        if path == "/api/markdown":
+            return browse_reading(projects, body, markdown_document)
         if path == "/api/file-reverse":
             return reverse_files(projects, body)
         if path == "/api/work-links":
             return work_links(projects, body)
         if path == "/api/hierarchy-paths":
             return hierarchy_paths(projects, body)
-        return invoke(projects, ROUTES.get(path, ""), body, card_aliases=True)
+        return invoke(projects, ROUTES.get(path, ""), body, browser_fields=True)
 
     return local_handler(
         token, dev=dev, page_name="codegraph.html", assets=ASSETS,

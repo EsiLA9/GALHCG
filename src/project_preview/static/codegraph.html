@@ -17,10 +17,19 @@
             <div class="ribbon-group" role="group" aria-labelledby="ribbon-project-label">
               <div class="ribbon-tools">
                 <button class="ribbon-tool ribbon-tool-large" id="project-reload" type="button"><svg class="workbench-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.4 6M20 4v7h-7"></path></svg>重读项目</button>
-                <button class="ribbon-tool ribbon-tool-large" id="project-work" type="button" disabled><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-12 5 2 2 5-5"></path></svg>工作目录</button>
                 <select id="project-select" aria-label="当前项目" disabled></select>
               </div>
               <span class="ribbon-label" id="ribbon-project-label">项目</span>
+            </div>
+            <div class="ribbon-group" role="group" aria-labelledby="ribbon-work-label">
+              <div class="ribbon-tools">
+                <button class="ribbon-tool ribbon-tool-large" id="project-work" type="button" disabled><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-12 5 2 2 5-5"></path></svg>工作目录</button>
+                <div class="ribbon-stack">
+                  <button class="ribbon-tool" id="work-locate" type="button" aria-controls="work-tree" disabled><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4m0 10v4M3 12h4m10 0h4m-4 0a5 5 0 1 0-10 0 5 5 0 0 0 10 0z"></path></svg>在工作目录定位</button>
+                  <button class="ribbon-tool" id="work-width" type="button" aria-controls="work-center" aria-pressed="false" disabled><svg class="workbench-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v14M20 5v14M7 12h10m-7-3-3 3 3 3m4-6 3 3-3 3"></path></svg><span>填满中栏</span></button>
+                </div>
+              </div>
+              <span class="ribbon-label" id="ribbon-work-label">工作阅读</span>
             </div>
             <div class="ribbon-group" role="group" aria-labelledby="ribbon-graph-label">
               <div class="ribbon-tools">
@@ -81,16 +90,17 @@
                 <button class="text-button" type="button" id="clear-search" hidden>返回目录</button>
               </div>
             </form>
-            <div class="directory-scroll">
-              <nav id="concept-tree" class="tree-scroll directory-tree" tabindex="0" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
-              <section id="search-results" class="tree-scroll" tabindex="0" aria-label="检索结果" hidden>
-                <p id="search-status" class="tree-message" role="status"></p>
-                <div id="search-items"></div>
-                <button type="button" id="search-more" class="text-button" hidden>更多候选</button>
+            <div class="scroll-shell directory-scroll">
+              <nav id="concept-tree" class="scroll-viewport tree-scroll directory-tree" tabindex="0" aria-label="项目概念树"><ul class="tree-list" id="tree-roots"></ul></nav>
+              <section id="search-results" class="scroll-viewport tree-scroll" tabindex="0" aria-label="检索结果" hidden>
+                <div>
+                  <p id="search-status" class="tree-message" role="status"></p>
+                  <div id="search-items"></div>
+                  <button type="button" id="search-more" class="text-button" hidden>更多候选</button>
+                </div>
               </section>
-              <nav id="file-tree" class="tree-scroll directory-tree" tabindex="0" aria-label="项目文件树" hidden><ul class="tree-list" id="file-roots"></ul></nav>
-              <nav id="work-tree" class="tree-scroll directory-tree" tabindex="0" aria-label="工作目录" hidden></nav>
-              <div class="directory-thumb" aria-hidden="true" hidden></div>
+              <nav id="file-tree" class="scroll-viewport tree-scroll directory-tree" tabindex="0" aria-label="项目文件树" hidden><div id="file-roots"></div></nav>
+              <nav id="work-tree" class="scroll-viewport tree-scroll directory-tree" tabindex="0" aria-label="工作目录" hidden><div></div></nav>
             </div>
           </div>
         </aside>
@@ -137,7 +147,9 @@
           <div class="inspector-scroll" id="inspector-scroll">
             <div class="inspector-empty" id="inspector-empty"><h2>检查器</h2><p>选择节点查看摘要、邻域和源码入口。</p></div>
             <div id="concept-inspector" hidden></div>
-            <section id="work-relations" aria-label="工作项关系" hidden></section>
+            <div id="work-relations-scroll" class="scroll-shell" hidden>
+              <section id="work-relations" class="scroll-viewport" aria-label="工作项关系" tabindex="0"><div></div></section>
+            </div>
             <section class="source-inspector" id="source-inspector" aria-labelledby="source-title" hidden>
               <div class="source-heading">
                 <h2 id="source-title" tabindex="-1">源码阅读</h2>

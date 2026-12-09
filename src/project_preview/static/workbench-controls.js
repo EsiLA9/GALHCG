@@ -47,7 +47,7 @@ export function folderAction(label, activate) {
 }
 
 export function directoryRow({name, icon, activate, expand, expandable = Boolean(expand), depth = 0, hint = name,
-  status, action}) {
+  status, action, locate}) {
   const row = element("div", "tree-row");
   row.style.setProperty("--tree-depth", depth);
   const toggle = button("", expand || (() => {}), "tree-toggle");
@@ -62,8 +62,16 @@ export function directoryRow({name, icon, activate, expand, expandable = Boolean
   const label = element("span", "tree-name", name);
   label.title = name;
   choose.title = hint;
-  choose.append(workbenchIcon(icon), label);
-  row.append(toggle, choose);
+  row.append(toggle);
+  if (locate) {
+    const iconButton = button("", locate, "tree-locate");
+    iconButton.title = "展开并定位 " + name;
+    iconButton.setAttribute("aria-label", iconButton.title);
+    iconButton.append(workbenchIcon(icon));
+    row.append(iconButton);
+  } else choose.append(workbenchIcon(icon));
+  choose.append(label);
+  row.append(choose);
   if (status) {
     const state = element("span", "tree-state", status);
     state.title = status;
@@ -77,6 +85,17 @@ export function directoryRow({name, icon, activate, expand, expandable = Boolean
 export function markDirectoryRow(row, current) {
   row.classList.toggle("selected", current);
   row.querySelector(".tree-select").setAttribute("aria-current", String(current));
+}
+
+export function scrollTreeRow(viewport, row) {
+  const bounds = viewport.getBoundingClientRect();
+  const item = row.getBoundingClientRect();
+  const height = viewport.clientHeight;
+  if (!height || !item.height || viewport.scrollHeight <= height) return;
+  const center = (item.top + item.bottom) / 2 - bounds.top - viewport.clientTop;
+  if (center < height * 0.3 || center > height * 0.7) {
+    viewport.scrollTop += center - height / 2;
+  }
 }
 
 export function bindDrag(handle, begin, move, cancel = () => {}, finish = () => {}) {
@@ -102,4 +121,62 @@ export function bindDrag(handle, begin, move, cancel = () => {}, finish = () => 
     drag = null;
     delete handle.dataset.dragging;
   });
+}
+
+export function attachScrollThumb(host, signal) {
+  const viewports = [...host.querySelectorAll(":scope > .scroll-viewport")];
+  const activeViewport = () => viewports.find(viewport => !viewport.hidden);
+  const thumb = element("div", "scroll-thumb");
+  thumb.hidden = true;
+  thumb.setAttribute("aria-hidden", "true");
+  host.append(thumb);
+
+  function update() {
+    const viewport = activeViewport();
+    const height = viewport?.clientHeight ?? 0;
+    const range = viewport ? viewport.scrollHeight - height : 0;
+    thumb.hidden = height <= 24 || range <= 1;
+    if (thumb.hidden) return;
+    const length = Math.max(24, Math.round(height * height / viewport.scrollHeight));
+    thumb.style.height = length + "px";
+    thumb.style.transform = "translateY(" + (viewport.scrollTop / range * (height - length)) + "px)";
+  }
+
+  const resize = new ResizeObserver(update);
+  for (const viewport of viewports) {
+    resize.observe(viewport);
+    resize.observe(viewport.firstElementChild);
+    viewport.addEventListener("scroll", update, {passive: true, signal});
+  }
+  if (signal) signal.addEventListener("abort", () => resize.disconnect(), {once: true});
+  bindDrag(thumb, event => {
+    const viewport = activeViewport();
+    return {viewport, y: event.clientY, top: viewport.scrollTop};
+  }, (start, event) => {
+    if (start.viewport !== activeViewport() || thumb.hidden) return;
+    const height = start.viewport.clientHeight;
+    const travel = height - thumb.offsetHeight;
+    if (travel > 0) start.viewport.scrollTop = start.top
+      + (event.clientY - start.y) * (start.viewport.scrollHeight - height) / travel;
+  });
+  update();
+}
+export function pollVisible(signal, read, delay = 4000) {
+  let timer;
+  let busy = false;
+  async function check() {
+    clearTimeout(timer);
+    if (signal.aborted || busy || document.hidden) return;
+    busy = true;
+    try {
+      await read();
+    } finally {
+      busy = false;
+      if (!signal.aborted && !document.hidden) timer = setTimeout(check, delay);
+    }
+  }
+  timer = setTimeout(check, delay);
+  document.addEventListener("visibilitychange", check, {signal});
+  window.addEventListener("focus", check, {signal});
+  signal.addEventListener("abort", () => clearTimeout(timer), {once: true});
 }

@@ -1,14 +1,9 @@
-import {button, directoryRow, element, markDirectoryRow, restoreFocus} from "./workbench-controls.js";
+import {button} from "./workbench-controls.js";
 import {graphRenderer} from "./graph-renderer.js";
 
-const treeIcons = {
-  Module: "M3 6h6l2 2h10v11H3z",
-  Concept: "M6 4h12v16H6zM9 8h6m-6 4h6m-6 4h4",
-};
 const edgeNames = {parent: "父节点", children: "子节点", used_by: "被依赖", depends_on: "依赖", related_to: "相关", files: "源码"};
 
-export function graphView({call, select, locate, showFile, report, revision, useRevision}) {
-  const roots = document.querySelector("#tree-roots");
+export function graphView({call, locate, openGraphCard, cancelLocate, report, revision, useRevision}) {
   const stage = document.querySelector("#graph-stage");
   const canvas = document.querySelector("#graph-canvas");
   const cards = document.querySelector("#graph-nodes");
@@ -17,130 +12,32 @@ export function graphView({call, select, locate, showFile, report, revision, use
   const title = document.querySelector("#selected-title");
   const summary = document.querySelector("#selected-summary");
   const returnButton = document.querySelector("#show-structure");
-  const treeRows = new Map();
   let current = null;
   let selected = null;
   let loading = null;
   const renderer = graphRenderer(stage, canvas, cards, edges);
   let external = null;
-  const structure = structureGraph({renderer, call, select, showFile, revision, useRevision,
+  let structureViewport = null;
+  const structure = structureGraph({renderer, call, openCard: openGraphCard, cancelLocate, revision, useRevision,
     visible: () => !current && !external, selected: () => selected});
+
+  const viewport = () => [renderer.zoom, stage.scrollLeft, stage.scrollTop];
+
+  function rememberStructureViewport() {
+    if (!current && !external) structureViewport ??= viewport();
+  }
 
   function mark(name) {
     selected = name;
-    for (const [rowName, row] of treeRows) {
-      markDirectoryRow(row, name === rowName);
-    }
     renderer.mark(name);
   }
 
-  function updateTreeDepth(item, depth) {
-    item.firstElementChild.style.setProperty("--tree-depth", depth);
-    for (const child of item.lastElementChild.children) {
-      if (child.firstElementChild?.classList.contains("tree-row")) updateTreeDepth(child, depth + 1);
-    }
-  }
-
-  function putTreeRow(list, item) {
-    list.append(item);
-    const parent = list.previousElementSibling;
-    updateTreeDepth(item, parent ? Number(parent.style.getPropertyValue("--tree-depth")) + 1 : 0);
-  }
-
-  const treeCount = list => list.querySelectorAll(":scope > li > .tree-row").length;
-
-  async function restorePages(list, target, live) {
-    while (live() && treeCount(list) < target) {
-      const more = list.lastElementChild?.querySelector(".tree-load-more");
-      if (!more || !await more.resumePage()) break;
-    }
-  }
-
-  function appendTree(list, entries) {
-    for (const entry of entries) {
-      if (treeRows.has(entry.name)) {
-        const known = treeRows.get(entry.name).parentElement;
-        if (!known.isConnected) putTreeRow(list, known);
-        continue;
-      }
-      const item = element("li");
-      const children = element("ul", "tree-list");
-      const {row, toggle, choose} = directoryRow({
-        name: entry.name, icon: treeIcons[entry.type] || treeIcons.Concept, hint: entry.summary,
-        activate: () => select(entry.name), expandable: entry.has_children,
-        async expand() {
-          if (toggle.getAttribute("aria-expanded") === "true") {
-            toggle.setAttribute("aria-expanded", "false");
-            children.hidden = true;
-          } else await openBranch();
-        },
-      });
-      row.dataset.type = entry.type || "Concept";
-      row.treeEntry = entry;
-      row.restoreBranch = async (count, live) => {
-        await openBranch();
-        if (live()) await restorePages(children, count, live);
-      };
-      treeRows.set(entry.name, row);
-      item.append(row, children);
-      children.hidden = true;
-      putTreeRow(list, item);
-
-      async function openBranch() {
-        if (toggle.classList.contains("empty")) return;
-        toggle.setAttribute("aria-expanded", "true");
-        children.hidden = false;
-        if (!children.dataset.loaded) await loadChildren(0);
-      }
-
-      async function loadChildren(offset, more) {
-        if (more) more.disabled = true;
-        else toggle.disabled = true;
-        try {
-          const result = await call("inspect", {name: entry.name, view: "children", offset, revision: revision()});
-          if (!result) return;
-          more?.parentElement.remove();
-          appendTree(children, result.children);
-          children.dataset.loaded = "true";
-          if (!result.children.length && offset === 0) {
-            if (document.activeElement === toggle) restoreFocus(choose);
-            toggle.classList.add("empty");
-          }
-          if (result.next_offset !== null) {
-            addMore(children, "更多子节点", control => loadChildren(result.next_offset, control));
-          }
-          return true;
-        } catch (error) {
-          report(error);
-          if (more) more.disabled = false;
-        } finally {
-          toggle.disabled = false;
-        }
-      }
-    }
-    mark(selected);
-  }
-
-  function addMore(list, text, next) {
-    const item = element("li");
-    const control = button(text, () => control.resumePage(), "text-button tree-load-more");
-    control.resumePage = () => next(control);
-    item.append(control);
-    list.append(item);
-  }
-
-  function setRoots(project, loadMore, offset = 0, oldControl = null) {
-    oldControl?.parentElement.remove();
-    appendTree(roots, project.modules.map(row => ({...row, type: "Module", has_children: true})));
-    if (project.next_offset !== null) {
-      addMore(roots, "更多顶层模块", control => loadMore(project.next_offset, control));
-    }
-    if (!project.modules.length && offset === 0) roots.append(element("li", "tree-message", "当前项目还没有节点。"));
+  function setRoots(project) {
     if (!current) {
       title.textContent = project.name;
       summary.textContent = "";
     }
-    structure.setRoots(project, offset);
+    return structure.setRoots(project);
   }
 
   function draw() {
@@ -155,7 +52,7 @@ export function graphView({call, select, locate, showFile, report, revision, use
           aliases: data.aliases?.map(alias => alias.text)},
         presentation: {density: focused ? "full" : "summary", maxWidth: 280},
         state: {selected: data.name === selected, focused},
-        actions: {open: () => data.path ? showFile(data.path) : select(data.name),
+        actions: {open: () => openGraphCard(data.name || current.name, data.path),
           locate: data.name && (() => locate(data.name))},
       });
       return key;
@@ -175,6 +72,7 @@ export function graphView({call, select, locate, showFile, report, revision, use
   }
 
   function center(card) {
+    rememberStructureViewport();
     if (!current) renderer.clear();
     external = null;
     current = {...card, parent: card.parent ? [{name: card.parent}] : [], offsets: {}, pages: {}};
@@ -187,6 +85,7 @@ export function graphView({call, select, locate, showFile, report, revision, use
   }
 
   function showScene(scene, caption, details = "") {
+    rememberStructureViewport();
     if (current || !external || external.layout.organization !== scene.layout.organization) renderer.clear();
     current = null;
     external = scene;
@@ -205,48 +104,8 @@ export function graphView({call, select, locate, showFile, report, revision, use
     title.textContent = structure.title() || "项目结构";
     summary.textContent = "";
     structure.draw();
-  }
-
-  function listFor(parent) {
-    if (parent === null) return roots;
-    const row = treeRows.get(parent);
-    if (!row) return null;
-    row.querySelector(".tree-toggle").classList.remove("empty");
-    const list = row.nextElementSibling;
-    return list.dataset.loaded ? list : null;
-  }
-
-  function applyTree(changes) {
-    for (const change of changes) {
-      const row = treeRows.get(change.name);
-      if (change.op === "rename" && row) {
-        treeRows.delete(change.name);
-        treeRows.set(change.new_name, row);
-        row.treeEntry.name = change.new_name;
-        const label = row.querySelector(".tree-name");
-        label.textContent = label.title = change.new_name;
-        row.querySelector(".tree-toggle").setAttribute("aria-label", "展开或收起 " + change.new_name);
-      } else if (change.op === "move" && row) {
-        const item = row.parentElement;
-        const target = listFor(change.parent);
-        item.remove();
-        if (target) putTreeRow(target, item);
-      } else if (change.op === "create") {
-        const target = listFor(change.parent || null);
-        if (target) {
-          target.querySelector(".tree-message")?.remove();
-          appendTree(target, [{name: change.name, type: change.type, summary: change.summary, has_children: false}]);
-        }
-      } else if (change.op === "delete" && row) {
-        const item = row.parentElement;
-        for (const child of item.querySelectorAll(".tree-row")) treeRows.delete(child.treeEntry.name);
-        item.remove();
-      } else if (change.op === "update" && row && "summary" in change) {
-        row.treeEntry.summary = change.summary;
-        row.querySelector(".tree-select").title = change.summary;
-      }
-    }
-    mark(selected);
+    if (structureViewport) renderer.setViewport(...structureViewport);
+    structureViewport = null;
   }
 
   function updateMore() {
@@ -288,31 +147,31 @@ export function graphView({call, select, locate, showFile, report, revision, use
   }
 
   return {
-    mark, center, setRoots, applyTree, clearCenter, showScene,
+    mark, center, setRoots, clearCenter, showScene,
     reveal: renderer.reveal,
-    viewport: () => [renderer.zoom, stage.scrollLeft, stage.scrollTop],
+    viewport,
     setViewport: renderer.setViewport,
     refreshStructure: structure.refresh,
+    async locateInStructure(chain, path, live) {
+      const key = await structure.expandPath(chain, path, live);
+      if (!key || !live()) return false;
+      if (current || external) clearCenter();
+      structure.focus(key);
+      renderer.reveal(key, true);
+      return true;
+    },
     capture() {
       return {
-        rootCount: treeCount(roots),
-        openTree: [...roots.querySelectorAll('.tree-toggle[aria-expanded="true"]')].map(toggle => {
-          const row = toggle.parentElement;
-          return [row.treeEntry.name, treeCount(row.nextElementSibling)];
-        }),
         structure: structure.capture(),
+        structureViewport,
         canvas: [stage.scrollLeft, stage.scrollTop],
         zoom: renderer.zoom,
         neighborhood: current ? {...current.pages} : null,
       };
     },
-    async restore(snapshot, live) {
-      await restorePages(roots, snapshot.rootCount, live);
-      for (const [name, count] of snapshot.openTree) {
-        if (!live()) return;
-        await treeRows.get(name)?.restoreBranch(count, live);
-      }
-      if (live()) await structure.restore(snapshot.structure, live);
+    restore(snapshot, live) {
+      structureViewport = snapshot.structureViewport ?? null;
+      return structure.restore(snapshot.structure, live);
     },
     async restoreCanvas(snapshot, live) {
       if (current) {
@@ -329,12 +188,11 @@ export function graphView({call, select, locate, showFile, report, revision, use
       current = external = null;
       loading = null;
       selected = null;
-      roots.replaceChildren();
+      structureViewport = null;
       renderer.clear();
       status.replaceChildren();
       summary.textContent = "";
       title.textContent = "项目结构";
-      treeRows.clear();
       structure.reset();
       returnButton.hidden = true;
       renderer.setViewport(1, 0, 0);
@@ -342,36 +200,39 @@ export function graphView({call, select, locate, showFile, report, revision, use
   };
 }
 
-function structureGraph({renderer, call, select, showFile, revision, useRevision, visible, selected}) {
+function structureGraph({renderer, call, openCard, cancelLocate, revision, useRevision, visible, selected}) {
   const branches = new Map();
   let root = null;
-  let entryIntent = 0;
+  let focusedKey = null;
   let refreshJob = null;
+  const nodeKey = name => "node:" + name;
+  const fileKey = (owner, path) => JSON.stringify(["file", owner, path]);
 
   function branchFor(name) {
     if (!branches.has(name)) branches.set(name, {
-      open: false, revision: null, children: [], files: [], next: {}, error: null,
+      open: false, revision: null, children: [], files: [], error: null,
     });
     return branches.get(name);
   }
 
-  function publishRoots(data, offset = 0) {
+  async function setRoots(data) {
+    if (root?.data.revision === data.revision && root.data.project_id === data.project_id) return loadRoots();
     if (!root) root = {open: true, modules: [], next: null, error: null};
     root.data = data;
-    if (offset === 0) root.modules = data.modules;
-    else if (offset === root.modules.length) root.modules.push(...data.modules);
-    if (root.modules.length === offset + data.modules.length) root.next = data.next_offset;
+    root.modules = [...data.modules];
+    root.next = data.next_offset;
     root.error = null;
     draw();
+    await loadRoots();
   }
 
   function sceneElement(item, graphRevision) {
     const {data, branch} = item;
     const current = branch?.revision === graphRevision;
-    const empty = !item.root && current &&
-      !branch.children.length && !branch.files.length && branch.next.children == null && branch.next.files == null;
+    const empty = !item.root && current && !branch.children.length && !branch.files.length;
     const state = {
       selected: Boolean(!item.root && data.name && data.name === selected()),
+      focused: item.key === focusedKey,
       expanded: branch && !empty ? branch.open : null,
       feedback: branch?.open ? branch.error?.message || (branch.job != null ? "加载中…" :
         item.root && !root.modules.length && root.next === null ? "暂无模块" : "") : "",
@@ -380,16 +241,11 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
     if (branch) {
       const control = (key, label, visible, run) => ({key, label, visible, run, disabled: branch.job != null});
       actions.collapse = () => {
-        entryIntent++;
+        cancelLocate();
         void setOpen(item, false);
       };
       actions.controls = [
         control("retry", "重试", branch.open && branch.error, () => void retryBranch(item)),
-        control("children", "更多子项", !item.root && current && branch.open && branch.next.children != null,
-          () => void loadBranch(item, "children")),
-        control("files", "更多源码", !item.root && current && branch.open && branch.next.files != null,
-          () => void loadBranch(item, "files")),
-        control("roots", "更多顶层模块", item.root && branch.open && branch.next !== null, () => void nextRoot()),
       ];
     }
     return {
@@ -403,12 +259,12 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
     };
   }
 
-  function nodeItem(data, scene, seen, siblings, owner = null) {
-    if (data.path) return {data, key: JSON.stringify(["file", owner, data.path]), children: []};
+  function nodeItem(data, scene, seen, peers, owner = null) {
+    if (data.path) return {data, owner, key: fileKey(owner, data.path), children: []};
     if (seen.has(data.name)) return null;
     seen.add(data.name);
     const branch = branchFor(data.name);
-    return {data, branch, siblings, key: "node:" + data.name, children: branch.open && branch.revision === scene.revision
+    return {data, branch, peers, key: nodeKey(data.name), children: branch.open && branch.revision === scene.revision
       ? [...branch.children.map(child => nodeItem(child, scene, seen, branch.children)).filter(Boolean),
          ...branch.files.map(file => nodeItem(file, scene, seen, null, data.name))] : []};
   }
@@ -419,9 +275,10 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
       layout: {organization: "hierarchical", roots: ["root"]}};
     const seen = new Set();
     const tree = {data: root.data, branch: root, root: true, key: "root",
-      children: root.open ? root.modules.map(entry => nodeItem({...entry, type: "Module"}, scene, seen, root.modules)).filter(Boolean) : []};
+      children: root.open ? root.modules.map(entry =>
+        nodeItem({...entry, type: "Module"}, scene, seen, root.modules)).filter(Boolean) : []};
     function describe(item) {
-      scene.elements.push({...sceneElement(item, scene.revision), structureItem: item});
+      scene.elements.push(sceneElement(item, scene.revision));
       for (const child of item.children) {
         scene.edges.push({from: item.key, to: child.key, kind: child.data.path ? "mapping" : "contains"});
         describe(child);
@@ -431,34 +288,40 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
     renderer.render(scene);
   }
 
-  async function enterCard(entry) {
-    const intent = ++entryIntent;
-    if (entry.data.path) return showFile(entry.data.path);
-    if (entry.root) return setOpen(entry, true);
-    const view = renderer.get(entry.key);
-    const result = await select(entry.data.name);
-    if (!result || intent !== entryIntent || renderer.get(entry.key) !== view || !visible()) return;
-    const item = view.item.structureItem;
-    for (const {name} of item.siblings) {
-      const peer = branches.get(name);
-      if (peer && peer !== item.branch) peer.open = false;
+  function enterCard(entry) {
+    if (entry.root) {
+      cancelLocate();
+      return setOpen(entry, true);
     }
-    return setOpen(item, true);
+    focusedKey = entry.key;
+    if (entry.branch) void setOpen(entry, true);
+    else draw();
+    return openCard(entry.owner || entry.data.name, entry.data.path);
   }
 
   function setOpen(item, open) {
     const {branch} = item;
-    branch.open = open;
-    if (!item.root && open && branch.revision !== revision() && branch.job !== revision()) return loadBranch(item);
+    if (open) openBranch(branch, item.peers);
+    else branch.open = false;
     draw();
+    if (open && item.root) return loadRoots();
+    if (open && branch.revision !== revision()) return loadBranch(item);
   }
 
-  async function collect(route, params, field, count) {
+  function openBranch(branch, peers = []) {
+    for (const {name} of peers) {
+      const peer = branches.get(name);
+      if (peer && peer !== branch) peer.open = false;
+    }
+    branch.open = true;
+  }
+
+  async function collect(route, params, field, live) {
     const rows = [];
     let page = await call(route, params);
     if (!page) return null;
     rows.push(...page[field]);
-    while (page.next_offset !== null && rows.length < count) {
+    while (page.next_offset !== null && live()) {
       page = await call(route, {...params, revision: page.revision, offset: page.next_offset});
       if (!page) return null;
       rows.push(...page[field]);
@@ -466,63 +329,70 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
     return {...page, [field]: rows};
   }
 
-  async function loadBranch(item, more = null, counts = null) {
+  function loadBranch(item) {
     const {data, branch} = item;
     const at = revision();
-    if (branch.job === at) return;
-    branch.job = at;
+    if (branch.job?.revision === at) return branch.job.promise;
+    const job = branch.job = {revision: at};
     branch.error = null;
-    branch.errorView = null;
     draw();
-    const live = () => branches.get(data.name) === branch && branch.job === at && revision() === at;
-    try {
-      const views = more ? [more] : data.type === "Concept" ? ["children", "files"] : ["children"];
-      const pages = await Promise.all(views.map(view => collect("inspect", {
-        name: data.name, view, revision: at, offset: more ? branch.next[view] : 0,
-      }, view, more ? 0 : counts?.[view] ?? branch[view].length)));
-      if (!live() || pages.some(page => !page)) return;
-      views.forEach((view, index) => {
-        const page = pages[index];
-        branch[view] = more ? [...branch[view], ...page[view]] : page[view];
-        branch.next[view] = page.next_offset;
-      });
-      branch.revision = at;
-    } catch (error) {
-      if (live()) {
-        branch.error = error;
-        branch.errorView = more;
-      }
-    } finally {
-      if (live()) {
-        delete branch.job;
-        if (branch.open) draw();
+    const live = () => branches.get(data.name) === branch && branch.job === job && revision() === at;
+    job.promise = read();
+    return job.promise;
+
+    async function read() {
+      try {
+        const views = data.type === "Concept" ? ["children", "files"] : ["children"];
+        const pages = await Promise.all(views.map(view => collect("inspect", {
+          name: data.name, view, revision: at,
+        }, view, live)));
+        if (!live() || pages.some(page => !page)) return;
+        views.forEach((view, index) => { branch[view] = pages[index][view]; });
+        branch.revision = at;
+      } catch (error) {
+        if (live()) branch.error = error;
+      } finally {
+        if (live()) {
+          delete branch.job;
+          if (branch.open) draw();
+        }
       }
     }
   }
 
-  async function nextRoot() {
+  function loadRoots() {
     const owner = root;
-    if (!owner || owner.job || owner.next === null) return;
-    const offset = owner.next;
-    owner.job = true;
+    if (!owner || owner.next === null) return;
+    if (owner.job) return owner.job;
+    const at = owner.data.revision;
+    const live = () => root === owner && owner.data.revision === at && revision() === at;
+    owner.error = null;
+    owner.job = read();
     draw();
-    try {
-      const data = await call("project", {offset, revision: revision()});
-      if (data && root === owner && data.revision === revision()) publishRoots(data, offset);
-    } catch (error) {
-      if (root === owner) owner.error = error;
-    } finally {
-      if (root === owner) {
-        delete owner.job;
-        draw();
+    return owner.job;
+
+    async function read() {
+      try {
+        const data = await collect("project", {offset: owner.next, revision: at}, "modules", live);
+        if (data && live()) {
+          owner.modules.push(...data.modules);
+          owner.next = data.next_offset;
+        }
+      } catch (error) {
+        if (live()) owner.error = error;
+      } finally {
+        if (root === owner && owner.data.revision === at) {
+          delete owner.job;
+          draw();
+        }
       }
     }
   }
 
   async function retryBranch(item) {
     if (item.branch.error?.code === "revision_conflict" || item.root && root.next === null) await refresh();
-    else if (item.root) await nextRoot();
-    else await loadBranch(item, item.branch.errorView);
+    else if (item.root) await loadRoots();
+    else await loadBranch(item);
   }
 
   async function refresh(changes = []) {
@@ -538,6 +408,7 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
       } else if (change.op === "delete") {
         branches.delete(change.name);
       }
+      if (branch && change.op === "move") branch.open = false;
       if (change.op === "move" || change.op === "delete") {
         for (const cached of branches.values()) {
           cached.children = cached.children.filter(entry => entry.name !== change.name);
@@ -545,21 +416,21 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
       }
     }
     try {
-      const data = await collect("project", {}, "modules", owner.modules.length);
+      const data = await collect("project", {}, "modules", () => root === owner && refreshJob === job);
       if (!data || root !== owner || refreshJob !== job || data.revision < revision()) return;
       useRevision(data);
-      publishRoots(data);
-      const activeItems = [];
+      delete owner.job;
+      await setRoots(data);
       const seen = new Set();
-      function gather(entry) {
+      async function update(entry) {
         const branch = branches.get(entry.name);
-        if (!branch?.open || seen.has(entry.name)) return;
+        if (!branch || (!branch.open && branch.revision == null) || seen.has(entry.name) ||
+            root !== owner || refreshJob !== job) return;
         seen.add(entry.name);
-        activeItems.push({data: entry, branch});
-        branch.children.forEach(gather);
+        await loadBranch({data: entry, branch});
+        if (branch.revision === data.revision) await Promise.all(branch.children.map(update));
       }
-      data.modules.forEach(entry => gather({...entry, type: "Module"}));
-      await Promise.all(activeItems.map(item => loadBranch(item)));
+      await Promise.all(data.modules.map(entry => update({...entry, type: "Module"})));
     } catch (error) {
       if (root === owner && refreshJob === job) {
         owner.error = error;
@@ -573,39 +444,62 @@ function structureGraph({renderer, call, select, showFile, revision, useRevision
   }
 
   return {
-    setRoots: publishRoots, draw, refresh,
+    setRoots, draw, refresh,
+    async expandPath(chain, path, live) {
+      const owner = root;
+      if (!owner || !chain?.length) return null;
+      const at = revision();
+      await loadRoots();
+      if (!live() || root !== owner || revision() !== at) return null;
+      if (owner.error) throw owner.error;
+      let entries = owner.modules;
+      const route = [];
+      for (const node of chain) {
+        const entry = entries.find(row => row.name === node.name);
+        if (!entry) return null;
+        const branch = branchFor(entry.name);
+        if (branch.revision !== at) await loadBranch({data: {...entry, type: node.type}, branch});
+        if (!live() || root !== owner || revision() !== at) return null;
+        if (branch.error) throw branch.error;
+        if (branch.revision !== at) return null;
+        route.push({branch, peers: entries});
+        entries = branch.children;
+      }
+      if (path && !route.at(-1).branch.files.some(file => file.path === path)) return null;
+      owner.open = true;
+      for (const {branch, peers} of route) openBranch(branch, peers);
+      const name = chain.at(-1).name;
+      return path ? fileKey(name, path) : nodeKey(name);
+    },
+    focus(key) { focusedKey = key; draw(); },
     capture() {
       if (!root) return null;
-      return {count: root.modules.length, open: root.open,
-        branches: [...branches].filter(([, branch]) => branch.open)
-          .map(([name, branch]) => [name, {children: branch.children.length, files: branch.files.length}])};
+      return {open: root.open, focusedKey, branches: [...branches]
+        .filter(([, branch]) => branch.open || branch.revision != null)
+        .map(([name, branch]) => [name, branch.open])};
     },
     async restore(snapshot, live) {
       const owner = root;
       if (!snapshot || !owner) return;
-      if (owner.modules.length < snapshot.count && owner.next !== null) {
-        const page = await collect("project", {revision: revision()}, "modules", snapshot.count);
-        if (!live() || !page || root !== owner) return;
-        publishRoots(page);
-      }
-      const wanted = new Map(snapshot.branches);
+      const wanted = new Map(snapshot.branches.map(entry =>
+        Array.isArray(entry) ? [entry[0], Boolean(entry[1])] : [entry, true]));
       const seen = new Set();
-      async function restoreBranch(data) {
-        const counts = wanted.get(data.name);
-        if (!live() || !counts || seen.has(data.name)) return;
+      async function restoreBranch(data, peers) {
+        if (!live() || !wanted.has(data.name) || seen.has(data.name)) return;
         seen.add(data.name);
         const branch = branchFor(data.name);
-        branch.open = true;
-        await loadBranch({data, branch}, null, counts);
-        for (const child of branch.children) await restoreBranch(child);
+        if (wanted.get(data.name)) openBranch(branch, peers);
+        await loadBranch({data, branch});
+        await Promise.all(branch.children.map(child => restoreBranch(child, branch.children)));
       }
-      for (const row of owner.modules) await restoreBranch({...row, type: "Module"});
+      await Promise.all(owner.modules.map(row => restoreBranch({...row, type: "Module"}, owner.modules)));
       if (live() && root === owner) {
         root.open = snapshot.open;
+        focusedKey = snapshot.focusedKey ?? null;
         draw();
       }
     },
     title: () => root?.data.name,
-    reset() { root = null; refreshJob = null; branches.clear(); },
+    reset() { root = focusedKey = refreshJob = null; branches.clear(); },
   };
 }

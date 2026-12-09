@@ -65,6 +65,21 @@ class CodeGraphUiTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("/api/work-monitor", {**arguments, "revision": 0})[1])["error"],
                          "invalid_input")
 
+    def test_concept_directory_can_distinguish_mapped_and_empty_leaves(self):
+        (self.root / "mapped.py").write_text("pass\n", encoding="utf-8")
+        result = invoke(self.projects, "graph_edit", {"project_id": "demo", "revision": 0, "changes": [
+            {"op": "create", "type": "Module", "name": "Module", "summary": "Directory fixture."},
+            {"op": "create", "type": "Concept", "name": "Empty", "summary": "Unmapped leaf.", "parent": "Module"},
+            {"op": "create", "type": "Concept", "name": "Mapped", "summary": "Mapped leaf.", "parent": "Module",
+             "sources": [{"path": "mapped.py", "roles": ["implementation"]}]},
+        ]})
+        self.assertTrue(result["committed"], result)
+        args = {"project_id": "demo", "name": "Module", "view": "children", "revision": result["revision"]}
+        children = json.loads(self.request("/api/inspect", args)[1])["children"]
+        self.assertEqual([(row["name"], row["has_children"], row["has_files"]) for row in children],
+                         [("Empty", False, False), ("Mapped", False, True)])
+        self.assertTrue(all("has_files" not in row for row in invoke(self.projects, "graph_inspect", args)["children"]))
+
     def test_dev_preview_tracks_styles_and_page_separately(self):
         self.assertEqual(self.request("/__dev/version")[0], 404)
         package = self.root.parent / "package"
@@ -123,6 +138,49 @@ class CodeGraphUiTests(unittest.TestCase):
                 None, None, None, {"path": "ai/plan/task-0001-work.md", "view": "task", "id": "task-0001"},
             ],
         })
+
+    def test_browser_reading_snapshots_are_conditional_and_project_scoped(self):
+        root = "ai/initiatives/group"
+        path = root + "/nested/note.md"
+        note = self.root / path
+        note.parent.mkdir(parents=True)
+        original = "# Markdown\n" + "正文\n" * 240
+        note.write_bytes(original.encode("utf-8"))
+        elsewhere = self.root.parent / "other"
+        elsewhere.mkdir()
+        self.projects.add("other", elsewhere, "Other")
+
+        def read(route, *, project="demo", **args):
+            return json.loads(self.request("/api/" + route, {"project_id": project, **args})[1])
+
+        tree = read("initiative-tree", path=root)
+        self.assertTrue(tree["complete"])
+        self.assertEqual(tree["directories"][root + "/nested"], [{"path": path, "type": "file"}])
+        self.assertTrue(read("initiative-tree", path=root, version=tree["version"])["unchanged"])
+        self.assertFalse(read("initiative-tree", path=root, project="other")["ok"])
+        self.assertFalse(read("initiative-tree", path="ai/initiatives/temp")["ok"])
+        self.assertFalse(read("initiative-tree", path="ai/initiatives/../group")["ok"])
+        with patch("project_preview.codegraph.ui_reading.MAX_TREE_DIRECTORIES", 1):
+            partial = read("initiative-tree", path=root)
+        self.assertFalse(partial["complete"])
+        self.assertNotIn(root + "/nested", partial["directories"])
+        (note.parent / "new.txt").touch()
+        self.assertNotEqual(read("initiative-tree", path=root)["version"], tree["version"])
+
+        doc = read("markdown", path=path)
+        self.assertEqual(doc["body"], original)
+        self.assertTrue(read("markdown", path=path, version=doc["version"])["unchanged"])
+        different = elsewhere / path
+        different.parent.mkdir(parents=True)
+        different.write_text("other", encoding="utf-8")
+        self.assertEqual(read("markdown", path=path, project="other", version=doc["version"])["body"], "other")
+        self.assertFalse(read("markdown", path="../out.md")["ok"])
+        note.write_bytes(b"\x00")
+        self.assertEqual(read("markdown", path=path, version=doc["version"])["error"], "binary_file")
+        note.write_bytes(b"a" * (512 * 1024 + 1))
+        self.assertTrue(read("markdown", path=path)["paged"])
+        note.unlink()
+        self.assertEqual(read("markdown", path=path)["error"], "path_missing")
 
     def test_hierarchy_paths_keep_full_chain_and_page_at_one_revision(self):
         names = ["Top"] + [f"Level {index:02d}" for index in range(20)]

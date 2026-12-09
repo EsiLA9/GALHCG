@@ -13,4 +13,6 @@ python -m venv .venv
 
 连接后先执行 `graph_project(workspace_path=当前绝对工作目录)`。确认根与预期一致，再传入响应的 `project_id`。 [查询示例](unified-codegraph.md)
 
-给目标项目配置 Agent 时，可复制 [目标项目中的 GALHCG](agent-project-instructions.md) 到该项目的 Agent 说明。本仓库自身的任务与工程图维护约定见 [AGENTS.md](../AGENTS.md)。
+给目标项目配置 Agent 时，可将接入指引合入该项目的 Agent 说明，并把两篇配套指南留作按需阅读。 [接入指引](agent-project-instructions.md) · [只读使用](agent-reading.md) · [知识编写与维护](agent-maintenance.md)
+
+本仓库自身的任务与工程图维护约定见 [AGENTS.md](../AGENTS.md)。

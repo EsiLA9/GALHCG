@@ -136,6 +136,7 @@ export function readingCache(maxEntries = 64, maxBytes = 2 * 1024 * 1024) {
     return item;
   }
   return {
+    delete(key) { remove(key); },
     get(key) {
       const item = remove(key);
       if (!item) return;

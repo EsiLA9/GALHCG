@@ -1,5 +1,6 @@
-import {bindDrag, button, element, folderAction, restoreFocus} from "./workbench-controls.js";
+import {attachScrollThumb, button, element, folderAction, restoreFocus} from "./workbench-controls.js";
 import {graphView} from "./graph-view.js";
+import {conceptDirectory} from "./concept-directory.js";
 import {pathScene} from "./graph-renderer.js";
 import {workbenchLayout} from "./workbench-layout.js";
 import {sourceView} from "./source-view.js";
@@ -7,6 +8,7 @@ import {graphEditor} from "./graph-editor.js";
 import {graphHealthPanel} from "./graph-health.js";
 import {fileReverse} from "./file-reverse.js";
 import {readWork, workDirectory} from "./work-monitor.js";
+import {isMarkdown, readMarkdown} from "./work-markdown.js";
 import {fileDirectory} from "./file-directory.js";
 import {browseInstances, readingCache} from "./browse-instances.js";
 
@@ -29,20 +31,24 @@ const token = get('meta[name="local-ui-token"]').content;
 const state = {project: "", revision: null, epoch: 0, selected: null, selection: 0, center: null};
 let searchSequence = 0;
 let focusSequence = 0;
-let focusReading = null;
+let structureFromSearch = false;
 let searchProjection = null;
 let projectionViewport = null;
 let nextSearch = null;
 let lastSearch = null;
-let directoryTop = 0;
+let directorySequence = 0;
 let inspectorPages = {};
 let pendingReads = new AbortController();
 let rehydrating = false;
 const projects = new Map();
+const projectRoots = new Map();
 const cache = readingCache();
+const markdownCache = readingCache(32, 8 * 1024 * 1024);
 const workspace = get("#workspace");
 const instanceContent = get("#instance-content");
 const workButton = get("#project-work");
+const workLocateButton = get("#work-locate");
+const workWidthButton = get("#work-width");
 const tree = get("#concept-tree");
 const navDirectory = get("#nav-directory");
 const navSearch = get("#nav-search");
@@ -59,6 +65,7 @@ const toast = get("#workspace-toast");
 let toastTimeout;
 let reverseReading;
 let workReading;
+let markdownReading;
 let navigatorMode = "directory";
 let graphJump;
 let focusSearchOnMount = false;
@@ -77,17 +84,21 @@ function showToast(text, tone = "info") {
 }
 
 const files = fileDirectory({
-  roots: get("#file-roots"), toast: showToast,
-  async call(route, args) {
-    const data = await request(route, {...args, project_id: state.project});
-    if (!data.ok) throw new Error(data.message);
-    return data;
-  },
+  viewport: filesTree, roots: get("#file-roots"), toast: showToast, readDirectory,
   open: openFileReverse,
+  openMarkdown,
 });
 const work = workDirectory({
   host: workTree, open: openWork,
   request: (project_id, args, signal) => request("work-monitor", {...args, project_id}, signal),
+  readDirectory,
+  async readTree(project_id, path, version, signal) {
+    const data = await request("initiative-tree", {project_id, path, version}, signal);
+    if (!data.ok) throw new Error(data.message);
+    return data;
+  },
+  openFile: openReadingFile, openMarkdown, openReverse: openFileReverse,
+  activeWork: () => instances.current()?.kind === "work" && instances.current().ref.view !== "archive_task",
 });
 
 async function request(route, body, signal) {
@@ -96,6 +107,12 @@ async function request(route, body, signal) {
     body: JSON.stringify(body), signal,
   });
   return response.json();
+}
+
+async function readDirectory(project_id, path, offset, signal) {
+  const data = await request("directory", {path, offset, project_id}, signal);
+  if (!data.ok) throw new Error(data.message);
+  return data;
 }
 
 async function call(route, args = {}) {
@@ -133,12 +150,12 @@ const inspectorFocus = () => [inspector.querySelector("h2"), sourceButton];
 const file = sourceView(call, {select, fallbackFocus: inspectorFocus,
   closeLabel: () => workspace.dataset.layout === "three" ? "返回检查器" : "关闭源码"});
 
-function openFile(path, symbol, {origin = document.activeElement, resume = null} = {}) {
+function openFile(path, symbol, {origin = document.activeElement, resume = null, mapping} = {}) {
   if (health.isBusy() || !editor.canLeave(false)) return false;
   state.selection++;
   if (!resume) health.reset(false);
   revealPane("right");
-  file.open(path, symbol, {origin, resume});
+  file.open(path, symbol, {origin, resume, mapping});
   return true;
 }
 
@@ -162,7 +179,19 @@ function useRevision(data) {
   get("#project-meta").textContent = "修订 " + data.revision + (data.root_available ? "" : " · 源码离线");
 }
 
-const graph = graphView({call, select, locate: locateHierarchy, showFile: openFile, report, revision: () => state.revision, useRevision});
+const graph = graphView({call, locate: locateHierarchy, openGraphCard, cancelLocate: () => { focusSequence++; },
+  report, revision: () => state.revision, useRevision});
+const concepts = conceptDirectory({
+  viewport: tree, roots: get("#tree-roots"), request, locate: locateHierarchy, report,
+  select: name => {
+    if (workspace.dataset.surface === "graph") return select(name, state.revision, {quiet: true});
+    return true;
+  },
+  onInteract(choose) {
+    directorySequence++;
+    if (choose) state.selection++;
+  },
+});
 const editor = graphEditor({host: get("#workspace-dialogs"), call, revision: () => state.revision,
   committed: afterCommit, fallbackFocus: inspectorFocus});
 const health = graphHealthPanel({host: get("#workspace-dialogs"), call, selected: () => state.selected, select,
@@ -172,30 +201,22 @@ const healthButton = get("#graph-health");
 createButton.addEventListener("click", () => openEditor("create", state.selected));
 healthButton.addEventListener("click", () => openHealth());
 
-async function roots(offset = 0, control = null) {
-  if (control) control.disabled = true;
+async function roots() {
   try {
-    const data = await call("project", offset ? {offset, revision: state.revision} : {});
-    if (!data || (state.revision !== null && data.revision < state.revision)) {
-      if (control?.isConnected) control.disabled = false;
-      return;
-    }
+    const data = await call("project");
+    if (!data || (state.revision !== null && data.revision < state.revision)) return;
     useRevision(data);
-    graph.setRoots(data, roots, offset, control);
+    await Promise.all([graph.setRoots(data), concepts.mount(data)]);
     return true;
   } catch (error) {
     report(error);
-    if (control) control.disabled = false;
   }
 }
 
 function showNavigator(mode) {
   navigatorMode = mode;
-  const wasHidden = tree.hidden;
   const workWasHidden = workTree.hidden;
-  if (!wasHidden && mode !== "directory") directoryTop = tree.scrollTop;
-  tree.hidden = mode !== "directory";
-  if (wasHidden && !tree.hidden) tree.scrollTop = directoryTop;
+  concepts.show(mode === "directory");
   searchResults.hidden = mode !== "search";
   filesTree.hidden = rootFileAction.hidden = mode !== "files";
   workTree.hidden = mode !== "work";
@@ -205,7 +226,6 @@ function showNavigator(mode) {
   navFiles.setAttribute("aria-pressed", String(mode === "files"));
   navWork.setAttribute("aria-pressed", String(mode === "work"));
   navigatorTitle.textContent = mode === "files" ? "项目文件" : mode === "work" ? "工作目录" : "概念目录";
-  syncDirectoryThumb();
   if (mode === "files" && state.project) void files.show();
   if (mode === "work" && workWasHidden) void work.show();
 }
@@ -214,7 +234,8 @@ function clearSearch(showDirectory = true) {
   searchSequence++;
   nextSearch = null;
   lastSearch = searchProjection = projectionViewport = null;
-  state.center = focusReading = null;
+  state.center = null;
+  structureFromSearch = false;
   focusSequence++;
   graph.clearCenter();
   searchItems.replaceChildren();
@@ -227,10 +248,9 @@ function clearSearch(showDirectory = true) {
 function captureReading() {
   return {
     selected: state.selected?.name || null, center: state.center, revision: state.revision,
-    focus: focusReading?.target.name, focusPages: focusReading && Object.fromEntries(
-      Object.entries(focusReading.groups).map(([key, group]) => [key, group.items.length])),
+    structureFromSearch,
     projectionViewport,
-    graph: graph.capture(), treeTop: tree.hidden ? directoryTop : tree.scrollTop, inspectorTop: inspectorScroll.scrollTop,
+    graph: graph.capture(), inspectorTop: inspectorScroll.scrollTop,
     inspectorPages: {...inspectorPages}, source: file.capture(),
     search: {input: searchBox.value, match: searchMatch.value, args: lastSearch,
       top: searchResults.scrollTop, count: searchItems.childElementCount},
@@ -275,7 +295,7 @@ async function restoreReading(instance, {live}) {
   if (!live()) return;
   await graph.restoreCanvas(saved.graph, live);
   if (!live()) return;
-  tree.scrollTop = directoryTop = saved.treeTop;
+  structureFromSearch = Boolean(saved.structureFromSearch);
   searchBox.value = saved.search.input || "";
   searchMatch.value = saved.search.match || "all";
   if (saved.search.args) {
@@ -293,11 +313,11 @@ async function restoreReading(instance, {live}) {
   if (saved.center && state.center) returnButton.textContent = searchProjection ? "返回搜索汇总" : "返回项目结构";
   if (!live()) return;
   projectionViewport = saved.projectionViewport;
-  if (saved.focus) {
-    await locateHierarchy(saved.focus, {reveal: false, counts: saved.focusPages});
-    if (!live()) return;
+  if (structureFromSearch && searchProjection && !state.center) {
+    returnButton.hidden = false;
+    returnButton.textContent = "返回搜索汇总";
   }
-  if (saved.focus || saved.search.args && !saved.center) await graph.restoreCanvas(saved.graph, live);
+  if (saved.search.args && !saved.center) await graph.restoreCanvas(saved.graph, live);
   if (saved.source) await file.restore(saved.source, live);
   else inspectorScroll.scrollTop = saved.inspectorTop;
 }
@@ -324,25 +344,40 @@ const providers = {
       return reverseReading.start();
     },
   },
+  markdown: {
+    surface: "work",
+    icon: "M5 3h9l5 5v13H5zM14 3v6h5",
+    title: ({ref}) => (projects.get(ref.project) || ref.project) + " · " + ref.path.split("/").at(-1),
+    capture: () => markdownReading?.(),
+    restore(instance, {live, signal}) {
+      const anchor = instance.anchor ?? (typeof instance.reading === "string" ? instance.reading : null);
+      instance.anchor = null;
+      markdownReading = readMarkdown({
+        center: get("#work-center"), ref: instance.ref, anchor, saved: instance.reading, call, live, signal,
+        cache: markdownCache, cacheKey: JSON.stringify([instance.ref.project, projectRoots.get(instance.ref.project), instance.ref.path]),
+        open(target, anchor) {
+          if (target.view) openWork(target.view, target.id);
+          else openReadingFile(target.path, anchor);
+        },
+      });
+    },
+  },
   work: {
     surface: "work",
     icon: "M4 5h16v15H4zM8 3v4m8-4v4M4 10h16m-12 5 2 2 5-5",
     title: ({ref}) => (projects.get(ref.project) || ref.project) + " · " +
       (ref.id || (ref.view === "overview" ? "公开 Focus" : "读取诊断")),
     capture: () => workReading?.(),
-    async restore(instance, {live}) {
+    async restore(instance, {live, signal}) {
       const capture = await readWork({
         center: get("#work-center"), relations: get("#work-relations"), ref: instance.ref,
-        saved: instance.reading, call, live, open: openWork,
-        openSource(path, symbol) {
-          graphJump = {project: instance.ref.project, path, symbol};
-          changeProject(instance.ref.project);
+        saved: instance.reading, call, live, signal, open: openWork,
+        openFile: openReadingFile,
+        onChange() {
+          if (navigatorMode === "work") void work.refresh(false);
+          instances.reload();
         },
-        locate: () => {
-          revealPane("left");
-          showNavigator("work");
-          void work.locate(instance.ref);
-        },
+        onLocatable: () => { if (live()) workLocateButton.disabled = false; },
         reconcile(owners) {
           const previous = instance.ref.group;
           if (!owners.includes(previous)) instance.ref.group = owners[0] ?? null;
@@ -355,28 +390,30 @@ const providers = {
 };
 
 async function mountReading(instance, provider) {
-  const mode = navigatorMode;
-  const previousWork = workspace.dataset.surface === "work";
   const workSurface = provider?.surface === "work";
-  const previousSearch = previousWork && mode === "search" ? lastSearch : null;
   const targetProject = instance?.ref.project || "";
   const sameProject = targetProject === state.project;
-  if (!sameProject) {
-    files.reset();
-    filesTree.scrollTop = 0;
-  }
+  const mode = navigatorMode;
+  const previousSearch = sameProject && mode === "search" && lastSearch
+    ? {args: lastSearch, top: searchResults.scrollTop} : null;
   reverseReading = null;
   workReading = null;
+  markdownReading = null;
   pendingReads.abort();
   pendingReads = new AbortController();
   const epoch = ++state.epoch;
   const live = () => state.epoch === epoch;
   state.project = targetProject;
+  concepts.projectChanged(targetProject);
+  files.projectChanged(targetProject);
   work.projectChanged(targetProject);
   workButton.disabled = !targetProject;
+  workLocateButton.disabled = true;
+  workWidthButton.disabled = !workSurface;
   state.selection++;
   projectSelect.value = state.project;
-  locateButton.disabled = focusButton.disabled = sourceButton.disabled = createButton.disabled = healthButton.disabled = true;
+  locateButton.disabled = focusButton.disabled = returnButton.disabled =
+    sourceButton.disabled = createButton.disabled = healthButton.disabled = true;
   file.reset();
   health.reset(false);
   if (!workSurface || !sameProject) {
@@ -391,10 +428,8 @@ async function mountReading(instance, provider) {
     get("#project-meta").textContent = "";
     searchBox.value = "";
     searchMatch.value = "all";
-    directoryTop = 0;
-    clearSearch(mode !== "work" && mode !== "files");
+    clearSearch(false);
     graph.reset();
-    tree.scrollTop = 0;
     searchResults.scrollTop = 0;
   }
   clearTimeout(toastTimeout);
@@ -404,21 +439,20 @@ async function mountReading(instance, provider) {
   instanceContent.replaceChildren();
   instanceContent.hidden = workspace.dataset.surface !== "file-reverse";
   get("#map-panel").hidden = workSurface;
-  get("#work-center").hidden = get("#work-relations").hidden = !workSurface;
+  get("#work-center").hidden = !workSurface;
+  get("#work-center").setAttribute("aria-label", instance?.kind === "markdown" ? "Markdown 阅读" : "工作阅读");
+  get("#work-relations-scroll").hidden = instance?.kind !== "work";
   get("#project-meta").hidden = workSurface;
-  if (!workSurface) {
-    get("#work-center").replaceChildren();
-    get("#work-relations").replaceChildren();
-  }
+  if (!workSurface) get("#work-center").replaceChildren();
+  if (instance?.kind !== "work") get("#work-relations").firstElementChild.replaceChildren();
   workspace.hidden = !instance;
   get("#workspace-empty").hidden = Boolean(instance);
   workspace.inert = rehydrating = Boolean(instance) && !workSurface;
   workspace.setAttribute("aria-busy", String(rehydrating));
   if (!instance) return;
+  showNavigator(mode);
   if (mode === "work" && !sameProject && provider.surface !== "file-reverse") void work.show();
   if (workSurface) {
-    // A work tab changes the center and inspector only. The current rail owns navigation.
-    if (!sameProject) showNavigator(mode === "search" ? "directory" : mode);
     if (mode === "directory" && !get("#tree-roots").childElementCount) void roots();
   }
   const focusSearch = focusSearchOnMount;
@@ -426,19 +460,17 @@ async function mountReading(instance, provider) {
   try {
     await provider.restore(instance, {live, signal: pendingReads.signal, content: instanceContent});
     if (live() && !workSurface) {
-      if (mode === "work") showNavigator("work");
-      else if (mode === "files") showNavigator("files");
-      else if (previousWork && mode === "directory") showNavigator("directory");
-      else if (sameProject && previousSearch) {
-        searchBox.value = previousSearch.query;
-        searchMatch.value = previousSearch.match;
-        await search(0, previousSearch);
+      if (previousSearch && navigatorMode === "search" && !lastSearch) {
+        searchBox.value = previousSearch.args.query;
+        searchMatch.value = previousSearch.args.match;
+        await search(0, previousSearch.args, {railOnly: true});
+        if (live()) searchResults.scrollTop = previousSearch.top;
       }
       if (workspace.dataset.surface === "graph" && graphJump?.project === targetProject) {
-        const {name, path, symbol, locate} = graphJump;
+        const {name, path, symbol, locate, directoryOrigin} = graphJump;
         graphJump = null;
-        if (path) openFile(path, symbol);
-        else if (locate) await locateHierarchy(name);
+        if (locate) await locateHierarchy(name, {path, directoryOrigin});
+        else if (path) openFile(path, symbol);
         else await select(name);
       }
     }
@@ -449,6 +481,7 @@ async function mountReading(instance, provider) {
       workspace.inert = rehydrating = false;
       workspace.setAttribute("aria-busy", "false");
       locateButton.disabled = focusButton.disabled = workSurface || !state.selected;
+      returnButton.disabled = workspace.dataset.surface !== "graph";
       sourceButton.disabled = createButton.disabled = healthButton.disabled =
         !state.project || workspace.dataset.surface !== "graph";
       if (focusSearch) restoreFocus(searchBox);
@@ -460,6 +493,19 @@ const instances = browseInstances({
   tabs: get("#instance-tabs"), workspace, newButton, providers,
   beforeLeave: () => !health.isBusy() && editor.canLeave(false),
   mount: mountReading, onError: report,
+});
+
+workLocateButton.addEventListener("click", () => {
+  const instance = instances.current();
+  if (instance?.kind !== "work") return;
+  const live = directoryLocation();
+  showLocatedDirectory("work");
+  void work.locate(instance.ref, true, live);
+});
+
+workWidthButton.addEventListener("click", () => {
+  const full = workspace.toggleAttribute("data-full-work-width");
+  workWidthButton.setAttribute("aria-pressed", String(full));
 });
 
 const devReadingKey = "galhcg.dev.reading.v1";
@@ -504,6 +550,19 @@ function openWork(view, id, group) {
   }
 }
 
+function openMarkdown(path, anchor) {
+  const existing = instances.recent("markdown", state.project, item => item.ref.path === path);
+  if (!existing) return instances.open("markdown", {project: state.project, path}, anchor || null);
+  if (anchor) existing.anchor = anchor;
+  return instances.activate(existing, true, Boolean(anchor));
+}
+
+function openReadingFile(path, anchor) {
+  if (isMarkdown(path)) return openMarkdown(path, anchor);
+  graphJump = {project: state.project, path, symbol: anchor?.length <= 160 ? anchor : undefined};
+  changeProject(state.project);
+}
+
 function openFileReverse(entry) {
   if (!state.project) {
     showToast("请先选择项目。", "error");
@@ -539,7 +598,7 @@ function openSearchInstance() {
     saved.search = {input: query, match: ref.match, args: ref, top: same ? saved.search.top : 0,
       count: same ? saved.search.count : 0};
   }
-  instances.open("search", ref, saved);
+  if (instances.open("search", ref, saved)) showNavigator("search");
 }
 
 function updateTab() {
@@ -584,23 +643,72 @@ async function readPaths(names, revision, live) {
   return paths;
 }
 
+function directoryLocation() {
+  const intent = ++directorySequence;
+  const epoch = state.epoch;
+  return () => epoch === state.epoch && intent === directorySequence;
+}
+
+function showLocatedDirectory(mode) {
+  if (workspace.dataset.layout === "focus") setLayout("browse");
+  revealPane("left");
+  showNavigator(mode);
+}
+
+async function locateInDirectory(name, {path, revision, chain, live = directoryLocation()} = {}) {
+  try {
+    if (!Number.isInteger(revision)) revision = (await call("project"))?.revision;
+    if (!live() || !Number.isInteger(revision)) return;
+    if (!chain) chain = (await readPaths([name], revision, live))?.[0]?.nodes;
+    if (!live()) return;
+    if (!concepts.hasRevision(revision)) {
+      const project = await call("project", {revision});
+      if (!project || !live()) return;
+      await concepts.mount(project);
+    }
+    if (!live()) return;
+    if (!concepts.hasRevision(revision)) {
+      showToast("概念目录已更新，请重试定位。", "error");
+      return;
+    }
+    const names = chain?.map(node => node.name) || [];
+    const row = names.length && live() ? await concepts.findPath(names, path, live) : null;
+    if (!live()) return;
+    if (!row) {
+      showToast("无法在概念目录定位 " + (path || name) + "。", "error");
+      return;
+    }
+    showLocatedDirectory("directory");
+    concepts.activate({name: names.at(-1), path}, row);
+  } catch (error) {
+    if (live()) showToast(error.message, "error");
+  }
+}
+
 function drawProjection() {
   if (!searchProjection) return;
   const {revision, paths, complete} = searchProjection;
   graph.showScene(pathScene({projectId: state.project, revision, projectName: projects.get(state.project),
-    paths: [...paths.values()], pick: selectProjected, locate: locateHierarchy, selected: state.selected?.name}),
+    paths: [...paths.values()], pick: name => selectProjected(name, true), locate: locateHierarchy,
+    selected: state.selected?.name}),
   "搜索汇总", paths.size ? `已加载 ${paths.size} 项${complete ? "" : " · 还有结果"}` : "未找到候选。");
   returnButton.textContent = "返回项目结构";
 }
 
-async function selectProjected(name) {
-  if (focusReading) return locateHierarchy(name);
+async function selectProjected(name, syncDirectory = false) {
+  const directoryLive = syncDirectory ? directoryLocation() : null;
   focusSequence++;
   const selection = await select(name, searchProjection?.revision);
-  if (selection && searchProjection && !state.center) graph.reveal("node:" + selection.name);
+  if (!selection || !searchProjection || state.center || structureFromSearch) return;
+  graph.reveal("node:" + selection.name);
+  const serial = state.selection;
+  if (directoryLive?.()) await locateInDirectory(selection.name, {revision: selection.revision,
+    live: () => directoryLive() && state.selection === serial,
+  });
 }
 
-async function search(offset = 0, criteria = lastSearch && offset ? lastSearch : null, preserveScene = false) {
+async function search(offset = 0, criteria = lastSearch && offset ? lastSearch : null,
+                      {preserveScene = false, railOnly = false} = {}) {
   const query = criteria?.query || searchBox.value.trim();
   if (!query || !state.project) {
     clearSearch();
@@ -622,13 +730,13 @@ async function search(offset = 0, criteria = lastSearch && offset ? lastSearch :
     searchProjection = null;
     if (!rehydrating && !preserveScene) {
       state.center = null;
-      focusReading = null;
+      structureFromSearch = false;
       focusSequence++;
       projectionViewport = null;
       graph.clearCenter();
     }
   }
-  if (!rehydrating || (navigatorMode !== "work" && navigatorMode !== "files")) showNavigator("search");
+  if (!rehydrating) showNavigator("search");
   clearSearchButton.hidden = false;
   searchMore.hidden = true;
   searchStatus.textContent = "查询中…";
@@ -657,7 +765,7 @@ async function search(offset = 0, criteria = lastSearch && offset ? lastSearch :
       : searchItems.childElementCount ? "" : "未找到候选。";
     nextSearch = {offset: data.next_offset, revision: data.revision};
     searchMore.hidden = data.next_offset === null;
-    if (!state.center && !focusReading) {
+    if (!railOnly && !state.center && !structureFromSearch) {
       drawProjection();
       if (!offset && !rehydrating && !preserveScene && data.complete && data.results.length === 1) {
         await selectProjected(data.results[0].name);
@@ -680,112 +788,66 @@ function section(title) {
   return host;
 }
 
-function drawFocus(reading) {
-  const {target, chain, groups} = reading;
-  const parent = chain.at(-2);
-  const parentKey = parent ? "node:" + parent.name : "root";
-  const targetKey = "node:" + target.name;
-  const cards = new Map();
-  const edges = [];
-  function add(key, row, kind, density, focused = false) {
-    const name = row.name;
-    cards.set(key, {key, resource: row.path ? {kind, path: row.path} : {kind, name},
-      content: {title: row.path || name, type: kind === "Project" ? "项目" : kind, summary: row.summary || row.note,
-        aliases: row.aliases?.map(alias => alias.text)},
-      presentation: {density}, state: {selected: name === state.selected?.name && kind !== "Project", focused},
-      actions: {open: () => row.path ? openFile(row.path) : kind !== "Project" && select(name),
-        locate: name && kind !== "Project" ? () => locateHierarchy(name) : null}});
-  }
-  add(parentKey, parent || {name: projects.get(state.project)}, parent?.type || "Project", "compact");
-  add(targetKey, target, target.type, "full", true);
-  edges.push({from: parentKey, to: targetKey, kind: "contains"});
-  for (const [view, group] of Object.entries(groups)) {
-    for (const row of group.items) {
-      const key = row.path ? "file:" + row.path : "node:" + row.name;
-      if (cards.has(key)) continue;
-      add(key, row, row.path ? "File" : row.type || "Module", view === "siblings" ? "compact" : "summary");
-      edges.push({from: view === "siblings" ? parentKey : targetKey, to: key, kind: row.path ? "mapping" : "contains"});
-    }
-  }
-  graph.showScene({projectId: state.project, revision: target.revision, elements: [...cards.values()], edges,
-    layout: {organization: "focus", roots: [parentKey]}}, "层级定位 · " + target.name);
-  const place = get("#graph-completeness");
-  place.append(...chain.slice(0, -1).map(node => button(node.name, () => locateHierarchy(node.name))));
-  for (const [view, label] of [["siblings", "更多兄弟节点"], ["children", "更多子节点"], ["files", "更多源码"]]) {
-    if (groups[view].next != null) place.append(button(label, async event => {
-      const previous = event.currentTarget;
-      try {
-        await loadFocusGroup(reading, view);
-        if (focusReading === reading) {
-          const focused = document.activeElement === previous;
-          drawFocus(reading);
-          if (focused) restoreFocus([...place.querySelectorAll("button")].find(control => control.textContent === label),
-            get("#graph-stage"));
-        }
-      } catch (error) {
-        if (focusReading === reading) report(error);
-      }
-    }));
-  }
-  returnButton.textContent = searchProjection ? "返回搜索汇总" : "返回项目结构";
+async function openGraphCard(name, path) {
+  const directoryLive = directoryLocation();
+  const intent = ++focusSequence;
+  const at = state.revision;
+  if (!(path ? openFile(path) : await select(name, at))) return;
+  const selection = state.selection;
+  const live = () => directoryLive() && intent === focusSequence && selection === state.selection && state.revision === at;
+  if (live()) await locateInDirectory(name, {path, revision: at, live});
 }
 
-async function loadFocusGroup(reading, view) {
-  const group = reading.groups[view];
-  if (group.busy || group.next == null) return;
-  const {target, chain} = reading;
-  const parent = chain.at(-2);
-  const root = view === "siblings" && !parent;
-  const type = view === "siblings" ? "children" : view;
-  group.busy = true;
-  try {
-    const data = await call(root ? "project" : "inspect", {revision: target.revision, offset: group.next,
-      ...(root ? {} : {view: type, name: view === "siblings" ? parent.name : target.name})});
-    if (!data || reading !== focusReading || reading.intent !== focusSequence) return;
-    group.items.push(...data[root ? "modules" : type]);
-    group.next = data.next_offset;
-  } finally {
-    group.busy = false;
-  }
-}
-
-async function locateHierarchy(name, {reveal = true, counts = null} = {}) {
+async function locateHierarchy(name, {card, path, directoryOrigin} = {}) {
   if (workspace.dataset.surface !== "graph") {
-    graphJump = {project: state.project, name, locate: true};
+    graphJump = {project: state.project, name, path, locate: true, directoryOrigin};
     changeProject(state.project);
     return;
   }
+  if (health.isBusy() || (name !== state.selected?.name && !editor.canLeave(false))) return;
   const intent = ++focusSequence;
+  const directoryLive = directoryLocation();
   const epoch = state.epoch;
-  const live = () => state.epoch === epoch && focusSequence === intent;
+  const at = state.revision;
+  const selection = state.selection;
+  const current = () => state.epoch === epoch && state.revision === at && focusSequence === intent &&
+    (!directoryOrigin || directoryLive());
+  const live = () => current() && state.selection === selection;
   try {
-    const target = await select(name);
-    if (!target || !live()) return;
-    const paths = await readPaths([target.name], target.revision, live);
-    if (!paths || !live()) return;
-    if (!focusReading && !state.center && searchProjection) projectionViewport = graph.viewport();
-    state.center = null;
-    const reading = {target, chain: paths[0].nodes, intent, groups: {
-      siblings: {items: [], next: 0}, children: {items: [], next: 0},
-      files: {items: [], next: target.type === "Concept" ? 0 : null},
-    }};
-    focusReading = reading;
-    const views = Object.keys(reading.groups);
-    const results = await Promise.allSettled(views.map(async view => {
-      const group = reading.groups[view];
-      await loadFocusGroup(reading, view);
-      while (live() && group.next != null && group.items.length < (counts?.[view] || 0)) await loadFocusGroup(reading, view);
-    }));
+    const chain = (await readPaths([name], at, live))?.[0]?.nodes;
     if (!live()) return;
-    drawFocus(reading);
-    if (reveal) graph.reveal("node:" + target.name, true);
-    const failed = results.find(result => result.status === "rejected");
-    if (failed) report(failed.reason);
-  } catch (error) {
-    if (live()) {
-      if (focusReading?.intent === intent) drawFocus(focusReading);
-      report(error);
+    const fromSearch = searchProjection && !state.center && !structureFromSearch;
+    const previousViewport = fromSearch && graph.viewport();
+    if (!await graph.locateInStructure(chain, path, live)) {
+      if (live()) showToast("无法在层级图定位 " + (path || name) + "。", "error");
+      return;
     }
+    if (!live()) return;
+    if (fromSearch) projectionViewport = previousViewport;
+    structureFromSearch = Boolean(searchProjection);
+    state.center = null;
+    returnButton.hidden = !structureFromSearch;
+    returnButton.textContent = structureFromSearch ? "返回搜索汇总" : "返回项目结构";
+    const keepInspector = directoryOrigin
+      ? state.selected?.name === name && (path || (!file.isOpen() && !health.isOpen()))
+      : path && file.isOpen() || card === state.selected && card?.name === name;
+    if (!keepInspector && !await select(name, at, {quiet: Boolean(directoryOrigin)})) return;
+    if (!current()) return;
+    if (directoryOrigin) {
+      if (path) openFile(path, undefined, {origin: directoryOrigin, mapping: name});
+      else {
+        if (workspace.dataset.layout !== "three") setLayout("three");
+        revealPane("right");
+        inspectorScroll.scrollTop = 0;
+        if ([directoryOrigin, document.body].includes(document.activeElement)) restoreFocus(...inspectorFocus());
+      }
+    }
+    const selected = state.selection;
+    await locateInDirectory(name, {path, revision: at, chain,
+      live: () => current() && directoryLive() && state.selection === selected,
+    });
+  } catch (error) {
+    if (live()) showToast(error.message, "error");
   }
 }
 
@@ -824,6 +886,7 @@ function renderInspector(card) {
     head.append(aliases);
   }
   const editing = element("div", "codegraph-actions");
+  editing.append(button("在概念目录定位", () => locateHierarchy(card.name, {card}), "quiet-button"));
   for (const [action, caption] of [
     ["node", "编辑节点"], ["delete", "删除节点"], ["link", "添加关系"],
     ...(card.type === "Concept" ? [["map", "添加映射"]] : []),
@@ -844,7 +907,9 @@ function renderInspector(card) {
       host.append(entry(row.path, [...row.roles, row.note].filter(Boolean).join(" · "), () => openFile(row.path)));
       const symbols = element("div", "codegraph-actions");
       for (const symbol of row.symbols) symbols.append(button(symbol, () => openFile(row.path, symbol)));
-      symbols.append(button("编辑映射", () => openEditor("map", card, row)),
+      const locateFile = button("在目录定位", () => locateHierarchy(card.name, {card, path: row.path}));
+      locateFile.setAttribute("aria-label", "在概念目录定位 " + row.path);
+      symbols.append(locateFile, button("编辑映射", () => openEditor("map", card, row)),
                      button("解绑源码", () => openEditor("unmap", card, row)));
       host.append(symbols);
     } else {
@@ -898,7 +963,7 @@ function renderInspector(card) {
   if (restore) title.focus({preventScroll: true});
 }
 
-async function select(name, revision) {
+async function select(name, revision, {quiet = false} = {}) {
   if (workspace.dataset.surface === "work") {
     graphJump = {project: state.project, name};
     changeProject(state.project);
@@ -910,7 +975,7 @@ async function select(name, revision) {
     const card = await call("inspect", {name, revision});
     if (!card || serial !== state.selection) return;
     const jumpFromTool = file.isOpen() || health.isOpen();
-    if (jumpFromTool) setLayout("three");
+    if (jumpFromTool && !quiet) setLayout("three");
     const newNode = card.name !== state.selected?.name;
     file.reset();
     if (jumpFromTool) health.reset(false);
@@ -921,7 +986,7 @@ async function select(name, revision) {
     locateButton.disabled = focusButton.disabled = false;
     renderInspector(card);
     if (newNode || jumpFromTool) get("#inspector-scroll").scrollTop = 0;
-    if (jumpFromTool) restoreFocus(...inspectorFocus());
+    if (jumpFromTool && !quiet) restoreFocus(...inspectorFocus());
     report(null);
     return card;
   } catch (error) {
@@ -931,10 +996,9 @@ async function select(name, revision) {
 
 async function afterCommit(result, changes) {
   const epoch = state.epoch;
-  const activeFocus = focusReading;
   state.revision = result.revision;
   get("#project-meta").textContent = "修订 " + result.revision;
-  graph.applyTree(changes);
+  const refreshTree = concepts.applyTree(result.revision, changes);
   const refreshStructure = graph.refreshStructure(changes);
   const renamed = name => changes.reduce((current, change) =>
     change.op === "rename" && change.name === current ? change.new_name : current, name);
@@ -977,42 +1041,29 @@ async function afterCommit(result, changes) {
     const scroll = searchResults.scrollTop;
     const count = searchItems.childElementCount;
     const criteria = lastSearch;
-    if (await search(0, criteria, true)) {
+    if (await search(0, criteria, {preserveScene: true})) {
       while (epoch === state.epoch && lastSearch?.query === criteria.query &&
           searchItems.childElementCount < count && nextSearch?.offset != null) {
-        if (!await search(nextSearch.offset, criteria, true)) break;
+        if (!await search(nextSearch.offset, criteria, {preserveScene: true})) break;
       }
     }
     searchResults.scrollTop = scroll;
-  }
-  if (epoch === state.epoch && activeFocus && focusReading === activeFocus) {
-    const name = renamed(activeFocus.target.name);
-    const deleted = changes.some(change => change.op === "delete" &&
-      (change.name === name || activeFocus.chain.some(node => node.name === change.name)));
-    if (deleted) {
-      focusReading = null;
-      if (searchProjection) drawProjection();
-      else graph.clearCenter();
-      report(new Error("原层级定位目标已删除。"));
-    } else {
-      await locateHierarchy(name, {reveal: false, counts: Object.fromEntries(
-        Object.entries(activeFocus.groups).map(([key, group]) => [key, group.items.length]))});
-    }
   }
   if (epoch === state.epoch) {
     updateTab();
     health.refresh();
   }
-  await refreshStructure;
+  await Promise.all([refreshTree, refreshStructure]);
 }
 
 focusButton.addEventListener("click", () => {
   if (!state.selected) return;
-  if (!state.center && !focusReading && searchProjection) projectionViewport = graph.viewport();
-  focusReading = null;
+  if (!state.center && !structureFromSearch && searchProjection) projectionViewport = graph.viewport();
+  structureFromSearch = false;
   focusSequence++;
   state.center = state.selected.name;
   graph.center(state.selected);
+  graph.reveal("center:" + state.center, true);
   returnButton.textContent = searchProjection ? "返回搜索汇总" : "返回项目结构";
   updateTab();
 });
@@ -1020,9 +1071,11 @@ locateButton.addEventListener("click", () => {
   if (state.selected) void locateHierarchy(state.selected.name);
 });
 returnButton.addEventListener("click", () => {
-  state.center = focusReading = null;
+  state.center = null;
+  structureFromSearch = false;
   focusSequence++;
   if (searchProjection && returnButton.textContent === "返回搜索汇总") {
+    showNavigator("search");
     drawProjection();
     if (projectionViewport) graph.setViewport(...projectionViewport);
   } else if (searchProjection) {
@@ -1037,6 +1090,7 @@ get("#project-reload").addEventListener("click", () => {
   instances.reload();
 });
 function showWorkDirectory() {
+  directorySequence++;
   revealPane("left");
   showNavigator("work");
 }
@@ -1056,49 +1110,33 @@ const {setLayout, revealPane} = workbenchLayout({
   updateSourceCloseLabel: () => file.updateCloseLabel(),
 });
 
-const scrollHost = get(".directory-scroll");
-const thumb = get(".directory-thumb");
-const currentViewport = () => !workTree.hidden ? workTree : !filesTree.hidden ? filesTree : tree.hidden ? searchResults : tree;
-function syncDirectoryThumb() {
-  const viewport = currentViewport();
-  const height = viewport.clientHeight;
-  const overflow = viewport.scrollHeight - height;
-  thumb.hidden = height <= 24 || overflow <= 1;
-  if (thumb.hidden) return;
-  const length = Math.max(24, Math.round(height * height / viewport.scrollHeight));
-  const top = viewport.scrollTop / overflow * (height - length);
-  thumb.style.height = length + "px";
-  thumb.style.transform = "translateY(" + top + "px)";
-}
-const directoryObserver = new ResizeObserver(syncDirectoryThumb);
-for (const target of [scrollHost, get("#tree-roots"), get("#file-roots"), workTree, searchItems, searchStatus, searchMore]) directoryObserver.observe(target);
-for (const viewport of [tree, searchResults, filesTree, workTree]) viewport.addEventListener("scroll", syncDirectoryThumb, {passive: true});
-new MutationObserver(syncDirectoryThumb).observe(workTree, {childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"]});
-bindDrag(thumb, event => {
-  const viewport = currentViewport();
-  return {viewport, y: event.clientY, top: viewport.scrollTop, travel: viewport.clientHeight - thumb.offsetHeight,
-    range: viewport.scrollHeight - viewport.clientHeight};
-}, (start, event) => {
-  if (start.viewport === currentViewport() && start.travel > 0) {
-    start.viewport.scrollTop = start.top + (event.clientY - start.y) * start.range / start.travel;
-  }
-});
+attachScrollThumb(get(".directory-scroll"));
+attachScrollThumb(get("#work-relations-scroll"));
+
 navDirectory.addEventListener("click", () => {
+  directorySequence++;
   revealPane("left");
-  clearSearch();
+  showNavigator("directory");
   if (workspace.dataset.surface === "file-reverse") changeProject(state.project);
   else if (workspace.dataset.surface === "work" && !get("#tree-roots").childElementCount) void roots();
 });
 navFiles.addEventListener("click", () => {
+  directorySequence++;
   revealPane("left");
   showNavigator("files");
 });
 navSearch.addEventListener("click", () => {
+  directorySequence++;
   revealPane("left");
   if (workspace.dataset.surface === "file-reverse") {
     showNavigator("directory");
     focusSearchOnMount = true;
     changeProject(state.project);
+    return;
+  }
+  if (lastSearch && searchBox.value.trim() === lastSearch.query && searchMatch.value === lastSearch.match) {
+    showNavigator("search");
+    searchBox.focus();
     return;
   }
   if (!filesTree.hidden || !workTree.hidden) showNavigator(lastSearch ? "search" : "directory");
@@ -1120,6 +1158,7 @@ request("projects", {}).then(data => {
   projectSelect.append(placeholder);
   for (const project of data.projects) {
     projects.set(project.project_id, project.name);
+    projectRoots.set(project.project_id, project.root);
     const option = element("option", "", project.name);
     option.value = project.project_id;
     projectSelect.append(option);

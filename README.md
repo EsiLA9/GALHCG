@@ -8,6 +8,8 @@ GALHCG 在本机共享工程语义图与源码入口。Coding Agent 通过 stdio
 2. 从合法工作目录调用 `graph_project`，后续传入返回的 `project_id`。
 3. 用 `graph_search` 查工程词汇，用 `graph_inspect` 查看正式名称对应的卡片，用 `graph_read` 读实际源码。 [MCP 工具参考](docs/tool-reference.md)
 
+接入其他项目的 Agent 可以先读短入口，再根据任务加载配套指南。 [接入指引](docs/agent-project-instructions.md) · [只读使用](docs/agent-reading.md) · [知识编写与维护](docs/agent-maintenance.md)
+
 ## 本地审阅台和维护
 
 运行 `project-preview-ui` 或在 Windows 双击 `启动前端.cmd`。界面与 MCP 使用同一项目登记及数据库。搜索「名称与别名」可以查看共享词的各自语境，点击候选进入同一概念卡片。 [运行与开发](docs/operations.md) · [开发验证](docs/development.md)

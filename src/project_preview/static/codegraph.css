@@ -27,6 +27,7 @@
 .workbench-ribbon[data-density="expanded"] .ribbon-tools { min-height: 69px; }
 .workbench-ribbon .ribbon-group + .ribbon-group, .workbench-ribbon .ribbon select { border-color: var(--line-strong); }
 .workbench-ribbon .ribbon select { background: var(--ribbon-paper); }
+.workbench-ribbon .ribbon-tool[aria-pressed="true"]:not(:disabled),
 .workbench-ribbon .ribbon-tool:not(:disabled):hover { background: color-mix(in srgb, var(--workbench-accent) 13%, transparent); }
 .workbench-icon {
   display: block; width: 16px; height: 16px; flex: none;
@@ -162,18 +163,26 @@
 .codegraph-workbench .nav-subline { justify-content: start; padding: 4px 0; }
 .codegraph-workbench .nav-subline > :is(button, select) { min-height: 26px; font-size: 12px; }
 .codegraph-workbench .nav-subline > button[type="submit"] { padding-inline: 7px; border: 1px solid var(--line); border-radius: 4px; }
-.directory-scroll { position: relative; flex: 1 1 auto; min-height: 0; container-type: inline-size; }
+.scroll-shell { position: relative; min-height: 0; }
+.scroll-shell > .scroll-viewport { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; }
+.directory-scroll { flex: 1 1 auto; container-type: inline-size; }
 .codegraph-workbench .tree-scroll {
-  position: absolute; inset: 0; padding: 0 14px 14px; overflow: hidden auto; scrollbar-width: none;
+  padding: 0 14px 14px; overflow: hidden auto;
 }
 .codegraph-workbench .directory-tree { padding-block-start: 8px; }
-.directory-thumb {
-  position: absolute; z-index: 4; top: 0; right: 0; width: 7.5px; min-height: 24px; border-radius: 999px;
+.scroll-thumb {
+  position: absolute; z-index: 4; inset-block-start: 0; inset-inline-end: 0; width: 7.5px; min-height: 24px; border-radius: 999px;
   background: color-mix(in srgb, var(--ink) 38%, transparent); opacity: 0; pointer-events: none;
   touch-action: none; transition: opacity 120ms ease, background-color 120ms ease;
 }
-.directory-scroll:is(:hover, :focus-within) .directory-thumb, .directory-thumb[data-dragging] { opacity: 1; pointer-events: auto; }
-.directory-thumb:is(:hover, [data-dragging]) { background: color-mix(in srgb, var(--ink) 58%, transparent); }
+.scroll-shell:hover > .scroll-thumb,
+.scroll-shell:has(> .scroll-viewport:focus-visible, > .scroll-viewport :focus-visible) > .scroll-thumb,
+.scroll-thumb[data-dragging] { opacity: 1; pointer-events: auto; }
+.scroll-thumb:is(:hover, [data-dragging]) { background: color-mix(in srgb, var(--ink) 58%, transparent); }
+@media (hover: none), (forced-colors: active) {
+  .scroll-shell > .scroll-viewport { scrollbar-width: thin; }
+  .scroll-shell > .scroll-thumb { display: none; }
+}
 .codegraph-workbench .tree-list .tree-list { position: relative; margin-left: 8px; padding-left: 2px; border-left: 0; }
 .codegraph-workbench .tree-list .tree-list::before {
   content: ""; position: absolute; inset-block: 0; inset-inline-start: 0;
@@ -191,11 +200,17 @@
 .tree-toggle .workbench-icon { width: 12px; height: 12px; transition: transform 120ms ease; }
 .tree-toggle[aria-expanded="true"] .workbench-icon { transform: rotate(90deg); }
 .codegraph-workbench .tree-select { min-height: 28px; gap: 5px; padding: 2px 5px 2px 1px; border-radius: 4px; }
+.tree-locate {
+  display: grid; place-items: center; flex: 0 0 18px; width: 18px; height: 26px;
+  padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--mineral);
+}
+.tree-row[data-type="Module"] .tree-locate { color: var(--muted); }
+.tree-locate:hover { background: var(--mineral-wash); color: var(--mineral); }
 .tree-row .tree-select .workbench-icon { flex: none; }
 .codegraph-workbench .tree-name { font-size: 13px; }
 .tree-row .tree-name { min-width: 0; }
 .codegraph-workbench .tree-row.selected .tree-name { color: inherit; font-weight: 600; }
-.tree-row :is(.tree-select, .tree-toggle, .file-folder-action):focus-visible { outline-offset: -1px; }
+.tree-row :is(.tree-select, .tree-toggle, .tree-locate, .file-folder-action):focus-visible { outline-offset: -1px; }
 .tree-state {
   flex: 0 0 4em; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: 0.8rem;
@@ -305,7 +320,7 @@ button.codegraph-entry:hover { background: var(--mineral-wash); }
 .codegraph-workbench .inspector-scroll { --inspector-padding: 14px; padding: 0 var(--inspector-padding) 24px; scrollbar-color: #a1b3cf transparent; }
 .codegraph-workbench .inspect-head { padding-right: 0; }
 .codegraph-workbench .inspector-empty { display: block; padding: 0; }
-.codegraph-workbench :is(.inspect-head > h2, .inspector-empty > h2, .source-heading) {
+.codegraph-workbench :is(.inspect-head > h2, .inspector-empty > h2, .source-heading, .work-relations-title) {
   display: flex; align-items: center; min-height: 51px;
   margin: 0 calc(-1 * var(--inspector-padding)) 12px;
   padding: 6px var(--inspector-padding);
@@ -317,6 +332,7 @@ button.codegraph-entry:hover { background: var(--mineral-wash); }
 }
 #source-inspector { margin-inline: 0; padding-inline: 0; background: var(--paper); }
 #source-inspector .source-heading h2 { font: inherit; min-width: 0; }
+#source-mapping-items [aria-current="true"] { background: var(--mineral-wash); }
 .codegraph-workbench .quiet-button { color: var(--workbench-panel-ink); border-color: var(--line-strong); }
 .codegraph-workbench .quiet-button:not(:disabled):hover { color: var(--mineral); background: var(--mineral-wash); }
 .codegraph-workbench .quiet-button:disabled { opacity: .5; cursor: not-allowed; }
@@ -326,28 +342,20 @@ button.codegraph-entry:hover { background: var(--mineral-wash); }
 
 #workspace[aria-busy="true"] { cursor: progress; }
 .workspace > .instance-content { grid-column: 1 / -1; overflow: auto; }
-.workspace[data-surface="work"] #inspector-scroll > :not(#work-relations) { display: none; }
+.workspace[data-surface="work"] #inspector-scroll > :not(#work-relations-scroll) { display: none; }
+.codegraph-workbench .workspace[data-surface="work"] #inspector-scroll { padding: 0; }
 .work-reading-panel { display: flex; flex-direction: column; }
-.codegraph-workbench .work-reading-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 3px 12px;
-}
-.work-reading-heading h1 { margin: 0 0 5px; font-size: 1.15rem; }
-.work-reading-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
-.work-reading-tools .quiet-button { white-space: nowrap; }
-.work-reader { min-height: 0; flex: 1; overflow: auto; padding: 12px 15px; }
+.work-reader-shell { flex: 1; }
+.work-reader { padding: 12px 15px; }
 .work-reading-flow { width: 100%; max-width: 72rem; margin-inline: auto; min-width: 0; }
-.work-reading-flow.full-width { max-width: none; }
+.workspace[data-full-work-width] .work-reading-flow { max-width: none; }
 .work-reading-flow > .work-meta { margin: 0 0 6px; }
 .work-reading-flow > .work-meta:empty { display: none; }
 .work-reading-context { margin-bottom: 10px; color: var(--muted); font-size: 0.8rem; }
 .work-reading-context summary { cursor: pointer; }
 .work-reading-context p { margin: 3px 0; }
-#work-relations { max-height: 100%; overflow: auto; }
-#work-relations h2 { font-size: 1rem; }
-#work-relations h3 { font-size: 0.9rem; }
+#work-relations-scroll { height: 100%; }
+#work-relations > div { padding: 0 var(--inspector-padding) 24px; }
 .work-archive-switch { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .work-archive-switch .quiet-button { flex: 1 1 auto; padding-inline: 4px; white-space: nowrap; }
 .work-archive-switch .quiet-button[aria-pressed="true"] { background: var(--mineral-wash); color: var(--mineral); }
@@ -373,12 +381,24 @@ button.codegraph-entry:hover { background: var(--mineral-wash); }
 .work-table :is(th, td) { padding: 6px 9px; border: 1px solid var(--line); text-align: start; vertical-align: top; }
 .work-table th { background: var(--mineral-wash); }
 .work-image-label, .work-reference { color: var(--muted); }
-.work-link { background: transparent; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
 .work-link-capsule {
-  display: inline; padding: 1px 6px; border: 1px solid var(--line); border-radius: 1em;
-  background: var(--mineral-wash); color: var(--ink); text-decoration: none; overflow-wrap: anywhere;
+  --wiki-ink: #5b21b6;
+  --wiki-wash: #ede9fe;
+  display: inline; padding: 0 5px; border: 0; border-radius: 4px;
+  background: var(--wiki-wash); color: var(--wiki-ink); text-decoration: none;
+  font: inherit; line-height: 1.5; text-align: start; max-inline-size: 100%;
+  overflow-wrap: anywhere; box-decoration-break: clone;
 }
-.work-link-capsule:hover { border-color: var(--workbench-accent); text-decoration: underline; }
+.work-link-capsule .workbench-icon {
+  display: inline-block; width: .9em; height: .9em; margin-inline-end: 2px; vertical-align: -.12em;
+}
+.work-link-capsule[data-wiki-kind="heading"] { --wiki-ink: #334155; --wiki-wash: #e2e8f0; }
+.work-link-capsule[data-wiki-kind="task"] { --wiki-ink: #115e59; --wiki-wash: #ccfbf1; }
+.work-link-capsule[data-wiki-kind="initiative"] { --wiki-ink: var(--mineral); --wiki-wash: var(--mineral-wash); }
+.work-link-capsule[data-wiki-kind="file"] { --wiki-ink: #92400e; --wiki-wash: #fef3c7; }
+.work-link-capsule[data-wiki-kind="reference"] { --wiki-ink: var(--muted); --wiki-wash: var(--bluegrey-wash); }
+button.work-link-capsule { cursor: pointer; }
+button.work-link-capsule:hover { background: color-mix(in srgb, var(--wiki-wash) 90%, var(--wiki-ink)); }
 .work-diagnostic { border-top: 1px solid var(--line); padding: 6px 0; }
 
 .file-folder-action {

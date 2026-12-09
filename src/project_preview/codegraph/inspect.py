@@ -72,18 +72,21 @@ def graph_project(
 
 
 def _children(connection: Connection, project_id: str, node_id: int, limit: int, offset: int = 0,
-              *, card_aliases: bool = False) -> list[dict]:
+              *, browser_fields: bool = False) -> list[dict]:
     rows = connection.execute(
         """
         SELECT child.name, child.type, child.summary, child.aliases_json,
-               EXISTS(SELECT 1 FROM nodes WHERE project_id = :project AND parent_id = child.node_id) AS has_children
+               EXISTS(SELECT 1 FROM nodes WHERE project_id = :project AND parent_id = child.node_id) AS has_children,
+               :browser AND EXISTS(SELECT 1 FROM sources WHERE project_id = :project AND node_id = child.node_id)
+                 AS has_files
         FROM nodes AS child WHERE child.project_id = :project AND child.parent_id = :node
         ORDER BY child.name_key LIMIT :limit OFFSET :offset
         """,
-        {"project": project_id, "node": node_id, "limit": limit, "offset": offset},
+        {"project": project_id, "node": node_id, "limit": limit, "offset": offset, "browser": browser_fields},
     )
     return [{"name": row["name"], "type": row["type"], "summary": row["summary"],
-             "has_children": bool(row["has_children"])} | (_alias_labels(row) if card_aliases else {}) for row in rows]
+             "has_children": bool(row["has_children"])} |
+            (_alias_labels(row) | {"has_files": bool(row["has_files"])} if browser_fields else {}) for row in rows]
 
 
 def _total_groups(connection: Connection, project_id: str, node_id: int) -> dict:
@@ -149,7 +152,7 @@ def _card(connection: Connection, project_id: str, node, result: dict, limit: in
 def graph_inspect(
     projects: Projects, project_id: str, name: str | None = None, *, path: str | None = None,
     view: str = "card", limit: int | None = None,
-    offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES, card_aliases: bool = False,
+    offset: int = 0, revision: int | None = None, output_budget: int = MAX_OUTPUT_BYTES, browser_fields: bool = False,
 ) -> dict:
     try:
         if view not in ("card", "children", "relations", "files") or (view == "card" and offset != 0):
@@ -180,7 +183,8 @@ def graph_inspect(
                 return _card(connection, project_id, node, result, limit, output_budget)
             sql_offset = min(offset, _SQLITE_MAX)
             if view == "children":
-                rows = _children(connection, project_id, node["node_id"], limit + 1, sql_offset, card_aliases=card_aliases)
+                rows = _children(connection, project_id, node["node_id"], limit + 1, sql_offset,
+                                 browser_fields=browser_fields)
                 for child in rows:
                     child["parent"] = node["name"]
             elif view == "relations":
